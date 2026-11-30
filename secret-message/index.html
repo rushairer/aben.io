@@ -31,8 +31,8 @@
 </div>
 </div></section>
 <section class="help">
-<div class="card"><h2>当前已实现</h2><p><strong>1. A 加密</strong> — 汉字转带声调拼音；原始大小写字母直接转数字。</p><p><strong>2. A 解密</strong> — 识别带声调拼音编码与字母编码，无效括号内容替换为“错误”。</p><p><strong>3–6.</strong> 等待你定义 B/C 密码规则。</p></div>
-<div class="card"><h2>A 编码规则</h2><p><strong>拼音字母</strong>：a–z → 1–26；zh/ch/sh/rz → 27/28/29/30。</p><p><strong>原始字母</strong>：小写 a–z → 1–26；大写 A–Z → 31–56（小写编码 +30）。</p><p><strong>声调</strong>：一声1、二声2、三声3、四声4、轻声0。</p><p><strong>格式</strong>：拼音字母编码之间用 x，字母与声调之间只用一个 :，每个汉字整体用 [] 包裹；原始字母逐个用 [数字] 表示；其他文本原样保留。</p></div>
+<div class="card"><h2>当前已实现</h2><p><strong>1–2. A 密码</strong> — 直接编码与解码拼音、字母。</p><p><strong>3–4. B 密码</strong> — 按 30/60 分段取补数，声调按 4 减去原值。</p><p><strong>5–6. C 密码</strong> — 按 61 减去字母编码，声调按 4 减去原值。</p></div>
+<div class="card"><h2>A 编码规则</h2><p><strong>拼音字母</strong>：a–z → 1–26；zh/ch/sh/rz → 27/28/29/30。</p><p><strong>原始字母</strong>：小写 a–z → 1–26；大写 A–Z → 31–56。</p><p><strong>声调</strong>：一声1、二声2、三声3、四声4、轻声0。</p><p><strong>A</strong>：原样编码；<strong>B</strong>：字母编码分段取补数，声调 4−原值；<strong>C</strong>：字母编码 61−原值，声调 4−原值。每字一个中括号，拼音字母间用 x，音调前只用一个冒号。</p></div>
 </section>
 <div class="footer">拼音转换由浏览器加载 pinyin-pro；密文生成在本地完成，不会上传输入内容。</div>
 </main>
@@ -47,37 +47,95 @@ function addLine(text='',cls=''){const el=document.createElement('div');el.class
 function setPrompt(label,placeholder){promptLabel.textContent=label;command.value='';command.placeholder=placeholder||'';command.focus();}
 function printMenu(){mode='menu';addLine('============================================','muted');addLine('             炫夜密信加密系统','accent');addLine('============================================','muted');addLine('请选择操作：');addLine('1. A 加密');addLine('2. A 解密');addLine('3. B 加密');addLine('4. B 解密');addLine('5. C 加密');addLine('6. C 解密');addLine('============================================','muted');setPrompt('请输入数字：','1 - 6');}
 function splitToneMarkedPinyin(syllable){const decomposed=syllable.toLowerCase().normalize('NFD');const letters=[];let tone=0,hasUmlaut=false;for(const ch of decomposed){if(ch==='\u0308')hasUmlaut=true;else if(Object.prototype.hasOwnProperty.call(TONE_MARKS,ch))tone=TONE_MARKS[ch];else if(/[\u0300-\u036f]/.test(ch))continue;else letters.push(ch);}if(hasUmlaut){for(let i=letters.length-1;i>=0;i--){if(letters[i]==='u'){letters[i]='v';break;}}}return{letters:letters.join(''),tone};}
-function encodeLetters(letters){const result=[];let i=0;while(i<letters.length){const pair=letters.slice(i,i+2);if(Object.prototype.hasOwnProperty.call(SPECIAL_CODES,pair)){result.push(String(SPECIAL_CODES[pair]));i+=2;}else{const ch=letters[i];if(!Object.prototype.hasOwnProperty.call(LETTER_CODES,ch))throw new Error('无法编码拼音字符：'+ch);result.push(String(LETTER_CODES[ch]));i++;}}return result.join('x');}
+function encodeLetterNumbers(letters){
+  const result=[];let i=0;
+  while(i<letters.length){
+    const pair=letters.slice(i,i+2);
+    if(Object.prototype.hasOwnProperty.call(SPECIAL_CODES,pair)){result.push(SPECIAL_CODES[pair]);i+=2;}
+    else{const ch=letters[i];if(!Object.prototype.hasOwnProperty.call(LETTER_CODES,ch))throw new Error('无法编码拼音字符：'+ch);result.push(LETTER_CODES[ch]);i++;}
+  }
+  return result;
+}
+function encodeLetters(letters){return encodeLetterNumbers(letters).join('x');}
 function isHan(ch){const cp=ch.codePointAt(0);return(cp>=0x3400&&cp<=0x4dbf)||(cp>=0x4e00&&cp<=0x9fff)||(cp>=0xf900&&cp<=0xfaff)||(cp>=0x20000&&cp<=0x2fa1f);}
-function encryptA(text){
+function originalLetterCode(ch){
+  if(/^[a-z]$/.test(ch))return LETTER_CODES[ch];
+  if(/^[A-Z]$/.test(ch))return LETTER_CODES[ch.toLowerCase()]+30;
+  return null;
+}
+function transformLetterCode(code,scheme){
+  if(scheme==='B')return code<=30?30-code:60-code;
+  if(scheme==='C')return 61-code;
+  return code;
+}
+function inverseLetterCode(code,scheme){
+  if(scheme==='B')return 30-code;
+  if(scheme==='C')return 61-code;
+  return code;
+}
+function transformTone(tone,scheme){return scheme==='A'?tone:4-tone;}
+function encryptWithScheme(text,scheme){
   if(!window.pinyinPro||typeof window.pinyinPro.pinyin!=='function')throw new Error('拼音库尚未加载，请检查网络后刷新网页重试。');
   const encrypted=[],pinyinParts=[];let unknown=0;
   for(const ch of text){
     if(!isHan(ch)){
-      if(/^[a-z]$/.test(ch)){encrypted.push('['+LETTER_CODES[ch]+']');}
-      else if(/^[A-Z]$/.test(ch)){encrypted.push('['+(LETTER_CODES[ch.toLowerCase()]+30)+']');}
-      else{encrypted.push(ch);}
+      const code=originalLetterCode(ch);
+      encrypted.push(code===null?ch:'['+transformLetterCode(code,scheme)+']');
       continue;
     }
     try{
       const syllable=window.pinyinPro.pinyin(ch);
       if(!syllable){encrypted.push(ch);unknown++;continue;}
       const parsed=splitToneMarkedPinyin(syllable);
-      const encoded=encodeLetters(parsed.letters);
+      const codes=encodeLetterNumbers(parsed.letters).map(code=>transformLetterCode(code,scheme));
+      const tone=transformTone(parsed.tone,scheme);
       pinyinParts.push(syllable);
-      encrypted.push('['+encoded+':'+parsed.tone+']');
+      encrypted.push('['+codes.join('x')+':'+tone+']');
     }catch(e){encrypted.push(ch);unknown++;}
   }
   return{cipher:encrypted.join(''),pinyin:pinyinParts.join(' '),unknown};
 }
+function encryptA(text){return encryptWithScheme(text,'A');}
+function encryptB(text){return encryptWithScheme(text,'B');}
+function encryptC(text){return encryptWithScheme(text,'C');}
+
+const VALID_PINYIN=new Set((
+'a ai an ang ao '+
+'ba bai ban bang bao bei ben beng bi bian biao bie bin bing bo bu '+
+'pa pai pan pang pao pei pen peng pi pian piao pie pin ping po pou pu '+
+'ma mai man mang mao me mei men meng mi mian miao mie min ming miu mo mou mu '+
+'fa fan fang fei fen feng fo fou fu '+
+'da dai dan dang dao de dei den deng di dia dian diao die ding diu dong dou du duan dui dun duo '+
+'ta tai tan tang tao te teng ti tian tiao tie ting tong tou tu tuan tui tun tuo '+
+'na nai nan nang nao ne nei nen neng ni nian niang niao nie nin ning niu nong nou nu nv nuan nue nve nuo '+
+'la lai lan lang lao le lei leng li lia lian liang liao lie lin ling liu lo long lou lu luan lun luo lv lve '+
+'ga gai gan gang gao ge gei gen geng gong gou gu gua guai guan guang gui gun guo '+
+'ka kai kan kang kao ke kei ken keng kong kou ku kua kuai kuan kuang kui kun kuo '+
+'ha hai han hang hao he hei hen heng hong hou hu hua huai huan huang hui hun huo '+
+'ji jia jian jiang jiao jie jin jing jiong jiu ju juan jue jun '+
+'qi qia qian qiang qiao qie qin qing qiong qiu qu quan que qun '+
+'xi xia xian xiang xiao xie xin xing xiong xiu xu xuan xue xun '+
+'zhi chi shi ri zi ci si '+
+'zha zhai zhan zhang zhao zhe zhei zhen zheng zhong zhou zhu zhua zhuai zhuan zhuang zhui zhun zhuo '+
+'cha chai chan chang chao che chen cheng chong chou chu chua chuai chuan chuang chui chun chuo '+
+'sha shai shan shang shao she shei shen sheng shou shu shua shuai shuan shuang shui shun shuo '+
+'ran rang rao re ren reng rong rou ru ruan rui run ruo '+
+'za zai zan zang zao ze zei zen zeng zong zou zu zuan zui zun zuo '+
+'ca cai can cang cao ce cen ceng cong cou cu cuan cui cun cuo '+
+'sa sai san sang sao se sen seng song sou su suan sui sun suo '+
+'ye yi ya yan yang yao yin ying yong you yu yuan yue yun '+
+'wa wai wan wang wei wen weng wo wu er o'
+).split(/\s+/));
 function decodePinyinCode(code){
   if(code>=1&&code<=26)return String.fromCharCode(96+code);
   return ({27:'zh',28:'ch',29:'sh',30:'rz'})[code]||null;
 }
 function decodeLetterCode(code){
-  if(code>=1&&code<=30)return decodePinyinCode(code);
+  if(code>=1&&code<=26)return String.fromCharCode(96+code);
+  if(code>=27&&code<=30)return decodePinyinCode(code);
   if(code>=31&&code<=56)return String.fromCharCode(65+code-31);
-  return ({57:'ZH',58:'CH',59:'SH',60:'RZ'})[code]||null;
+  if(code>=57&&code<=60)return ({57:'ZH',58:'CH',59:'SH',60:'RZ'})[code]||null;
+  return null;
 }
 function applyPinyinTone(syllable,tone){
   const value=syllable.replace(/v/g,'ü');
@@ -85,81 +143,110 @@ function applyPinyinTone(syllable,tone){
   const chars=Array.from(value);
   let index=chars.indexOf('a');
   if(index<0)index=chars.indexOf('e');
-  if(index<0){
-    const ou=chars.join('').indexOf('ou');
-    if(ou>=0)index=ou;
-  }
-  if(index<0){
-    for(let i=chars.length-1;i>=0;i--){
-      if('aoeiuü'.includes(chars[i])){index=i;break;}
-    }
-  }
+  if(index<0){const ou=chars.join('').indexOf('ou');if(ou>=0)index=ou;}
+  if(index<0){for(let i=chars.length-1;i>=0;i--){if('aoeiuü'.includes(chars[i])){index=i;break;}}}
   if(index<0)return value;
   const toneMark={1:'\u0304',2:'\u0301',3:'\u030c',4:'\u0300'}[tone];
   chars[index]=(chars[index]+toneMark).normalize('NFC');
   return chars.join('');
 }
-function decodeBracketContent(raw){
+function decodeBracketContent(raw,scheme){
   if(raw.includes(':')){
     const parts=raw.split(':');
-    if(parts.length!==2||!/^\d+(?:x\d+)*$/.test(parts[0])||! /^[0-4]$/.test(parts[1]))return{ok:false};
-    const codes=parts[0].split('x').map(Number);
-    if(codes.some(code=>!Number.isInteger(code)||code<1||code>30))return{ok:false};
+    if(parts.length!==2||! /^\d+(?:x\d+)*$/.test(parts[0])||! /^[0-4]$/.test(parts[1]))return{ok:false};
+    const transformed=parts[0].split('x').map(Number);
+    if(transformed.some(code=>!Number.isSafeInteger(code)))return{ok:false};
+    const codes=transformed.map(code=>inverseLetterCode(code,scheme));
+    if(codes.some(code=>code<1||code>30))return{ok:false};
     const syllable=codes.map(decodePinyinCode);
     if(syllable.some(part=>part===null))return{ok:false};
-    return{ok:true,type:'pinyin',value:applyPinyinTone(syllable.join(''),Number(parts[1]))};
+    const plain=syllable.join('');
+    if(!VALID_PINYIN.has(plain))return{ok:false};
+    const transformedTone=Number(parts[1]);
+    const tone=transformTone(transformedTone,scheme);
+    if(tone<0||tone>4)return{ok:false};
+    return{ok:true,type:'pinyin',value:applyPinyinTone(plain,tone)};
   }
   if(/^\d+$/.test(raw)){
-    const code=Number(raw);
-    if(!Number.isSafeInteger(code)||code<1||code>60)return{ok:false};
+    const transformed=Number(raw);
+    if(!Number.isSafeInteger(transformed))return{ok:false};
+    const code=inverseLetterCode(transformed,scheme);
+    if(code<1||code>60)return{ok:false};
+    if(scheme==='B'&&code>30)return{ok:true,type:'letter',value:decodeLetterCode(code-30),lossyCase:true};
     const letter=decodeLetterCode(code);
     if(letter===null)return{ok:false};
     return{ok:true,type:'letter',value:letter};
   }
   return{ok:false};
 }
-function decryptA(text){
+function decryptWithScheme(text,scheme){
   const pattern=/\[([^\[\]]*)\]/g;
-  let match,cursor=0,result='',previousWasPinyin=false,errors=0;
+  let match,cursor=0,result='',previousWasPinyin=false,errors=0,lossyCase=false;
   while((match=pattern.exec(text))!==null){
     const between=text.slice(cursor,match.index);
     result+=between;
     if(between.length)previousWasPinyin=false;
-    const decoded=decodeBracketContent(match[1]);
-    if(!decoded.ok){result+='错误';previousWasPinyin=false;errors++;}
+    const decoded=decodeBracketContent(match[1],scheme);
+    if(!decoded.ok){result+='[错误]';previousWasPinyin=false;errors++;}
     else if(decoded.type==='pinyin'){
       if(previousWasPinyin)result+=' ';
       result+=decoded.value;previousWasPinyin=true;
-    }else{result+=decoded.value;previousWasPinyin=false;}
+    }else{result+=decoded.value;previousWasPinyin=false;if(decoded.lossyCase)lossyCase=true;}
     cursor=pattern.lastIndex;
   }
   result+=text.slice(cursor);
-  return{text:result,errors};
+  return{text:result,errors,lossyCase};
 }
-function addDecrypted(value){
+function decryptA(text){return decryptWithScheme(text,'A');}
+function decryptB(text){return decryptWithScheme(text,'B');}
+function decryptC(text){return decryptWithScheme(text,'C');}
+function addDecrypted(label,value){
   const row=document.createElement('div');row.className='line accent';
-  const label=document.createElement('span');label.textContent='A 解密结果：';
+  const name=document.createElement('span');name.textContent=label+'：';
   const outputValue=document.createElement('span');outputValue.textContent=value;
   const btn=document.createElement('button');btn.className='copy';btn.textContent='复制结果';
   btn.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(value);btn.textContent='已复制';}catch(e){btn.textContent='请手动复制';}});
-  row.append(label,outputValue,btn);output.appendChild(row);output.scrollTop=output.scrollHeight;
+  row.append(name,outputValue,btn);output.appendChild(row);output.scrollTop=output.scrollHeight;
 }
 function addCipher(cipher){const row=document.createElement('div');row.className='line accent';const label=document.createElement('span');label.textContent='A 加密结果：';const value=document.createElement('span');value.textContent=cipher;const btn=document.createElement('button');btn.className='copy';btn.textContent='复制密文';btn.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(cipher);btn.textContent='已复制';}catch(e){btn.textContent='请手动复制';}});row.append(label,value,btn);output.appendChild(row);output.scrollTop=output.scrollHeight;}
 function returnToMenu(){addLine('');addLine('操作完成，返回主菜单。','muted');addLine('');printMenu();}
 function submitValue(value){
   addLine(promptLabel.textContent+value,'info');command.value='';
   if(mode==='menu'){
-    if(value==='1'){mode='encrypt';setPrompt('请输入要加密的文字：','');}
-    else if(value==='2'){mode='decrypt';setPrompt('请输入要解密的密码：','');}
-    else if(['3','4','5','6'].includes(value)){addLine('该功能尚未实现，等待你定义对应的自创密码规则。','warning');returnToMenu();}
-    else{addLine('输入无效，请输入 1 到 6 之间的数字。','warning');setPrompt('请输入数字：','1 - 6');}
-  }else if(mode==='encrypt'){
-    try{const r=encryptA(value);addLine('拼音拆解：'+(r.pinyin||'（未识别到汉字）'),'info');addCipher(r.cipher);if(r.unknown)addLine('注意：'+r.unknown+' 个汉字未能识别，已原样保留。','warning');}
-    catch(e){addLine(e.message,'warning');}
+    const routes={
+      '1':['encryptA','请输入要加密的文字：'],
+      '2':['decryptA','请输入要解密的密码：'],
+      '3':['encryptB','请输入要加密的文字：'],
+      '4':['decryptB','请输入要解密的密码：'],
+      '5':['encryptC','请输入要加密的文字：'],
+      '6':['decryptC','请输入要解密的密码：']
+    };
+    if(routes[value]){
+      mode=routes[value][0];
+      setPrompt(routes[value][1],'');
+    }else{
+      addLine('输入无效，请输入 1 到 6 之间的数字。','warning');
+      setPrompt('请输入数字：','1 - 6');
+    }
+    return;
+  }
+  if(mode.startsWith('encrypt')){
+    const scheme=mode.slice(-1);
+    try{
+      const result=({A:encryptA,B:encryptB,C:encryptC})[scheme](value);
+      if(result.pinyin)addLine('拼音拆解：'+result.pinyin,'info');
+      addCipher(result.cipher);
+      if(result.unknown)addLine('注意：'+result.unknown+' 个汉字未能识别，已原样保留。','warning');
+    }catch(e){addLine(e.message,'warning');}
     returnToMenu();
-  }else if(mode==='decrypt'){
-    const r=decryptA(value);addDecrypted(r.text);
-    if(r.errors)addLine('有 '+r.errors+' 处括号内容无法识别，已替换为“错误”。','warning');
+    return;
+  }
+  if(mode.startsWith('decrypt')){
+    const scheme=mode.slice(-1);
+    const result=({A:decryptA,B:decryptB,C:decryptC})[scheme](value);
+    addDecrypted(scheme+' 解密结果',result.text);
+    if(result.errors)addLine('有 '+result.errors+' 处括号内容无法识别，已替换为 [错误]。','warning');
+    if(result.lossyCase)addLine('注意：B 算法的分段减法会使大小写编码重合，无法恢复原始大小写；本次按小写输出。','warning');
     returnToMenu();
   }
 }
