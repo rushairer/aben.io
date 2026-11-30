@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#080d12">
+<title>炫夜密信</title>
+<style>
+:root{color-scheme:dark;--bg:#080d12;--panel:#0d151d;--line:#20303d;--muted:#8da0ad;--green:#73f0ad;--cyan:#75d8ee;--white:#e7f1f5;--amber:#f3c879}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -20%,#16303a 0%,transparent 48%),var(--bg);color:var(--white);font:15px/1.65 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;padding:28px 14px}
+.shell{width:min(920px,100%);margin:auto}.heading{display:flex;align-items:center;gap:14px;margin:0 0 18px}.mark{width:44px;height:44px;border:1px solid #2d6550;border-radius:12px;display:grid;place-items:center;color:var(--green);font-size:24px;background:#0d211b}h1{font-size:clamp(22px,4vw,30px);letter-spacing:2px;margin:0}.subtitle{color:var(--muted);font-size:11px}
+.terminal{border:1px solid #28404d;border-radius:15px;overflow:hidden;background:linear-gradient(180deg,#0d151d,#080e13);box-shadow:0 22px 80px #0008}.bar{height:42px;background:#111d26;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 15px;gap:7px}.dot{width:9px;height:9px;border-radius:50%;background:#70d89a}.dot:first-child{background:#f07979}.dot:nth-child(2){background:#e8c36c}.bar-title{margin-left:8px;color:#8fa4b0;font-size:11px;letter-spacing:1px}.body{padding:22px clamp(14px,4vw,30px) 18px}
+#output{white-space:pre-wrap;overflow-wrap:anywhere;min-height:260px;color:#c5d5dc;font-size:14px;line-height:1.85}.line{min-height:1.8em}.accent{color:var(--green)}.info{color:var(--cyan)}.warning{color:var(--amber)}.muted{color:var(--muted)}
+.prompt{display:flex;align-items:flex-start;gap:9px;margin-top:8px;color:var(--green)}.prompt-label{white-space:pre-wrap}#command{flex:1;min-width:0;border:0;outline:0;background:transparent;color:white;font:inherit;caret-color:var(--green);padding:0}#command::placeholder{color:#526875}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:17px;padding-top:15px;border-top:1px solid #1b2a34}.action,.copy{border:1px solid #2c4653;border-radius:8px;background:#101d26;color:#cfe0e7;padding:8px 11px;font:inherit;font-size:12px;cursor:pointer}.action:hover,.copy:hover{border-color:#62c997;color:var(--green)}.primary{border-color:#2f7657;color:var(--green)}.copy{margin-left:9px;padding:2px 8px;border-color:#32664f;color:var(--green)}
+.help{display:grid;grid-template-columns:1.2fr 1fr;gap:14px;margin-top:15px}.card{border:1px solid var(--line);background:#0c141b;border-radius:12px;padding:14px 16px}.card h2{font-size:12px;color:#a8bac3;margin:0 0 8px}.card p{font-size:12px;color:var(--muted);margin:4px 0}.card strong{color:#dce9ee}.footer{text-align:center;color:#607580;font-size:11px;margin-top:18px}
+@media(max-width:620px){body{padding:18px 10px}.help{grid-template-columns:1fr}#output{font-size:12px}}
+</style>
+<script src="https://unpkg.com/pinyin-pro@3.28.0/dist/index.js"></script>
+</head>
+<body>
+<main class="shell">
+<header class="heading"><div class="mark">☾</div><div><h1>炫夜密信</h1><div class="subtitle">SECRET MESSAGE SYSTEM / WEB EDITION</div></div></header>
+<section class="terminal" aria-label="炫夜密信命令行">
+<div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="bar-title">XUANYE_TERMINAL</span></div>
+<div class="body">
+<div id="output" role="log" aria-live="polite"></div>
+<div class="prompt"><span class="prompt-label" id="promptLabel"></span><input id="command" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="输入命令" placeholder="输入数字并按 Enter"></div>
+<div class="actions">
+<button class="action primary" data-choice="1">1 / A 加密</button><button class="action" data-choice="2">2 / A 解密</button><button class="action" data-choice="3">3 / B 加密</button><button class="action" data-choice="4">4 / B 解密</button><button class="action" data-choice="5">5 / C 加密</button><button class="action" data-choice="6">6 / C 解密</button><button class="action" id="clearButton">清空窗口</button>
+</div>
+</div></section>
+<section class="help">
+<div class="card"><h2>当前已实现</h2><p><strong>1. A 加密</strong> — 汉字转带声调拼音，再按自定义字母编码转换为数字。</p><p><strong>2–6.</strong> 等待你定义 A 解密、B/C 加密与解密规则。</p></div>
+<div class="card"><h2>A 编码规则</h2><p><strong>a–z</strong> → 1–26；<strong>zh/ch/sh/rz</strong> → 27/28/29/30。</p><p><strong>声调</strong>：一声1、二声2、三声3、四声4、轻声0。</p><p><strong>格式</strong>：每个字母编码后加 x，声调前加 :，每个汉字用 [] 包裹。</p></div>
+</section>
+<div class="footer">拼音转换由浏览器加载 pinyin-pro；密文生成在本地完成，不会上传输入内容。</div>
+</main>
+<script>
+'use strict';
+const LETTER_CODES=Object.fromEntries(Array.from({length:26},(_,i)=>[String.fromCharCode(97+i),i+1]));
+const SPECIAL_CODES={zh:27,ch:28,sh:29,rz:30};
+const TONE_MARKS={'\u0304':1,'\u0301':2,'\u030c':3,'\u0300':4};
+const output=document.getElementById('output'),promptLabel=document.getElementById('promptLabel'),command=document.getElementById('command');
+let mode='menu';
+function addLine(text='',cls=''){const el=document.createElement('div');el.className='line '+cls;el.textContent=text;output.appendChild(el);output.scrollTop=output.scrollHeight;}
+function setPrompt(label,placeholder){promptLabel.textContent=label;command.value='';command.placeholder=placeholder||'';command.focus();}
+function printMenu(){mode='menu';addLine('============================================','muted');addLine('             炫夜密信加密系统','accent');addLine('============================================','muted');addLine('请选择操作：');addLine('1. A 加密');addLine('2. A 解密');addLine('3. B 加密');addLine('4. B 解密');addLine('5. C 加密');addLine('6. C 解密');addLine('============================================','muted');setPrompt('请输入数字：','1 - 6');}
+function splitToneMarkedPinyin(syllable){const decomposed=syllable.toLowerCase().normalize('NFD');const letters=[];let tone=0,hasUmlaut=false;for(const ch of decomposed){if(ch==='\u0308')hasUmlaut=true;else if(Object.prototype.hasOwnProperty.call(TONE_MARKS,ch))tone=TONE_MARKS[ch];else if(/[\u0300-\u036f]/.test(ch))continue;else letters.push(ch);}if(hasUmlaut){for(let i=letters.length-1;i>=0;i--){if(letters[i]==='u'){letters[i]='v';break;}}}return{letters:letters.join(''),tone};}
+function encodeLetters(letters){const result=[];let i=0;while(i<letters.length){const pair=letters.slice(i,i+2);if(Object.prototype.hasOwnProperty.call(SPECIAL_CODES,pair)){result.push(SPECIAL_CODES[pair]+'x');i+=2;}else{const ch=letters[i];if(!Object.prototype.hasOwnProperty.call(LETTER_CODES,ch))throw new Error('无法编码拼音字符：'+ch);result.push(LETTER_CODES[ch]+'x');i++;}}return result.join('');}
+function isHan(ch){const cp=ch.codePointAt(0);return(cp>=0x3400&&cp<=0x4dbf)||(cp>=0x4e00&&cp<=0x9fff)||(cp>=0xf900&&cp<=0xfaff)||(cp>=0x20000&&cp<=0x2fa1f);}
+function encryptA(text){if(!window.pinyinPro||typeof window.pinyinPro.pinyin!=='function')throw new Error('拼音库尚未加载，请检查网络后刷新网页重试。');const encrypted=[],pinyinParts=[];let unknown=0;for(const ch of text){if(!isHan(ch)){encrypted.push(ch);continue;}try{const syllable=window.pinyinPro.pinyin(ch);if(!syllable){encrypted.push(ch);unknown++;continue;}const parsed=splitToneMarkedPinyin(syllable);const encoded=encodeLetters(parsed.letters);pinyinParts.push(syllable);encrypted.push('['+encoded+':'+parsed.tone+']');}catch(e){encrypted.push(ch);unknown++;}}return{cipher:encrypted.join(''),pinyin:pinyinParts.join(' '),unknown};}
+function addCipher(cipher){const row=document.createElement('div');row.className='line accent';const label=document.createElement('span');label.textContent='A 加密结果：';const value=document.createElement('span');value.textContent=cipher;const btn=document.createElement('button');btn.className='copy';btn.textContent='复制密文';btn.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(cipher);btn.textContent='已复制';}catch(e){btn.textContent='请手动复制';}});row.append(label,value,btn);output.appendChild(row);output.scrollTop=output.scrollHeight;}
+function returnToMenu(){addLine('');addLine('操作完成，返回主菜单。','muted');addLine('');printMenu();}
+function submitValue(value){addLine(promptLabel.textContent+value,'info');command.value='';if(mode==='menu'){if(value==='1'){mode='encrypt';setPrompt('请输入要加密的文字：','例如：你好');}else if(['2','3','4','5','6'].includes(value)){addLine('该功能尚未实现，等待你定义对应的自创密码规则。','warning');returnToMenu();}else{addLine('输入无效，请输入 1 到 6 之间的数字。','warning');setPrompt('请输入数字：','1 - 6');}}else if(mode==='encrypt'){try{const r=encryptA(value);addLine('拼音拆解：'+(r.pinyin||'（未识别到汉字）'),'info');addCipher(r.cipher);if(r.unknown)addLine('注意：'+r.unknown+' 个汉字未能识别，已原样保留。','warning');}catch(e){addLine(e.message,'warning');}returnToMenu();}}
+command.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();submitValue(command.value);}});
+document.querySelectorAll('[data-choice]').forEach(btn=>btn.addEventListener('click',()=>{if(mode==='menu')submitValue(btn.dataset.choice);else{command.value=btn.dataset.choice;command.focus();}}));
+document.getElementById('clearButton').addEventListener('click',()=>{output.textContent='';printMenu();});
+printMenu();
+</script>
+</body>
+</html>
