@@ -95,21 +95,21 @@ function applyPinyinTone(syllable,tone){
     }
   }
   if(index<0)return value;
-  const toneMark={1:'\\u0304',2:'\\u0301',3:'\\u030c',4:'\\u0300'}[tone];
+  const toneMark={1:'\u0304',2:'\u0301',3:'\u030c',4:'\u0300'}[tone];
   chars[index]=(chars[index]+toneMark).normalize('NFC');
   return chars.join('');
 }
 function decodeBracketContent(raw){
   if(raw.includes(':')){
     const parts=raw.split(':');
-    if(parts.length!==2||!/^\\d+(?:x\\d+)*$/.test(parts[0])||! /^[0-4]$/.test(parts[1]))return{ok:false};
+    if(parts.length!==2||!/^\d+(?:x\d+)*$/.test(parts[0])||! /^[0-4]$/.test(parts[1]))return{ok:false};
     const codes=parts[0].split('x').map(Number);
     if(codes.some(code=>!Number.isInteger(code)||code<1||code>30))return{ok:false};
     const syllable=codes.map(decodePinyinCode);
     if(syllable.some(part=>part===null))return{ok:false};
     return{ok:true,type:'pinyin',value:applyPinyinTone(syllable.join(''),Number(parts[1]))};
   }
-  if(/^\\d+$/.test(raw)){
+  if(/^\d+$/.test(raw)){
     const code=Number(raw);
     if(!Number.isSafeInteger(code)||code<1||code>60)return{ok:false};
     const letter=decodeLetterCode(code);
@@ -119,7 +119,7 @@ function decodeBracketContent(raw){
   return{ok:false};
 }
 function decryptA(text){
-  const pattern=/\\[([^\\[\\]]*)\\]/g;
+  const pattern=/\[([^\[\]]*)\]/g;
   let match,cursor=0,result='',previousWasPinyin=false,errors=0;
   while((match=pattern.exec(text))!==null){
     const between=text.slice(cursor,match.index);
