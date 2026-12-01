@@ -24,8 +24,6 @@ jobs:
 
       - name: Build VuePress site
         run: npm run build
-        env:
-          NODE_OPTIONS: --openssl-legacy-provider
 
       - name: Deploy to GitHub Pages branch
         uses: peaceiris/actions-gh-pages@v4
