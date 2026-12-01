@@ -48,7 +48,7 @@ const output=document.getElementById('output'),promptLabel=document.getElementBy
 let mode='menu';let pendingCText='';
 function addLine(text='',cls=''){const el=document.createElement('div');el.className='line '+cls;el.textContent=text;output.appendChild(el);output.scrollTop=output.scrollHeight;}
 function setPrompt(label,placeholder){promptLabel.textContent=label;command.value='';command.placeholder=placeholder||'';command.focus();}
-function printMenu(){mode='menu';addLine('============================================','muted');addLine('             炫夜密信加密系统','accent');addLine('============================================','muted');addLine('请选择操作：');addLine('1. A 加密');addLine('2. A 解密');addLine('3. B 加密');addLine('4. B 解密');addLine('============================================','muted');setPrompt('请输入数字：','1 - 6');}
+function printMenu(){mode='menu';addLine('1. A 加密');addLine('2. A 解密');addLine('3. B 加密');addLine('4. B 解密');addLine('5. C 加密');addLine('6. C 解密');setPrompt('请输入数字：','1 - 6');}
 function splitToneMarkedPinyin(syllable){const decomposed=syllable.toLowerCase().normalize('NFD');const letters=[];let tone=0,hasUmlaut=false;for(const ch of decomposed){if(ch==='\u0308')hasUmlaut=true;else if(Object.prototype.hasOwnProperty.call(TONE_MARKS,ch))tone=TONE_MARKS[ch];else if(/[\u0300-\u036f]/.test(ch))continue;else letters.push(ch);}if(hasUmlaut){for(let i=letters.length-1;i>=0;i--){if(letters[i]==='u'){letters[i]='v';break;}}}return{letters:letters.join(''),tone};}
 function encodeLetterNumbers(letters){
   const result=[];let i=0;
