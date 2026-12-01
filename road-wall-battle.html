@@ -158,6 +158,7 @@ button{cursor:pointer}
 <script>
 
 
+
 (function(){
 "use strict";
 const TYPES={1:{name:"路",icon:"🛣️",cls:"road",max:0},2:{name:"墙",icon:"🧱",cls:"wall",max:300},3:{name:"源",icon:"🔋",cls:"source",max:0},4:{name:"炮",icon:"🎯",cls:"cannon",max:0},5:{name:"灯",icon:"💡",cls:"lamp",max:0},6:{name:"家",icon:"🏠",cls:"home",max:500}};
@@ -284,11 +285,11 @@ async function fireCannon(id,direction){
   if(victim){loseByBlast(victim,shooter);return;}
   if(state.playerPositions[shooter]===i)continue;
   let t=tileAt(i);
-  if(t&&t.owner&&t.owner!==shooter){
+  if(t&&(!t.owner||t.owner!==shooter)){
    t.durability-=100;
    if(t.durability<0){
     state.terrainPieces=state.terrainPieces.filter(x=>x.id!==t.id);
-    let reward=t.owner&&t.owner!==shooter?Math.floor(COST[t.type]*0.2):0;
+    let reward=Math.floor(COST[t.type]*0.6);
     if(reward)setCoins(shooter,coins(shooter)+reward);
     result="摧毁"+TYPES[t.type].name+(reward?"，获得"+reward+"金币":"");
    }else result="命中"+TYPES[t.type].name+"，耐久降至"+t.durability;
@@ -403,6 +404,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 </script>
