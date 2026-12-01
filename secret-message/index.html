@@ -206,7 +206,7 @@ function decryptWithScheme(text,scheme){
 function decryptA(text){return decryptWithScheme(text,'A');}
 function decryptB(text){return decryptWithScheme(text,'B');}
 const C_RANDOM_CHARS=Array.from('天地玄黄宇宙洪荒日月山河星辰风雨雷电云雾雪霜春夏秋冬花草树木江海湖川山石金木水火土人天地玄夜光明暗影梦心爱和平安静风云雨雪霜露虹霞龙凤猫狗鸟鱼虫ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()-_=+{};:,.?~');
-function cRandomInt(max){if(max<=1)return 0;const a=new Uint32Array(1),limit=Math.floor(4294967296/max)*max;do{crypto.getRandomValues(a);}while(a[0]>=limit);return a[0]%max;}
+function cRandomInt(max){if(!Number.isSafeInteger(max)||max<=1)return 0;const a=new Uint32Array(1);if(window.crypto&&typeof window.crypto.getRandomValues==='function'){window.crypto.getRandomValues(a);return a[0]%max;}return Math.floor(Math.random()*max);}
 function cChars(s){return typeof Intl!=='undefined'&&Intl.Segmenter?Array.from(new Intl.Segmenter('zh-CN',{granularity:'grapheme'}).segment(s),x=>x.segment):Array.from(s);}
 function encryptC(text,count){const chars=cChars(text),pile=Array.from({length:count},()=>({ch:C_RANDOM_CHARS[cRandomInt(C_RANDOM_CHARS.length)],n:0}));chars.forEach((ch,i)=>pile.splice(cRandomInt(pile.length+1),0,{ch,n:i+1}));const positions=Array(chars.length);pile.forEach((item,i)=>{if(item.n)positions[item.n-1]=i+1;});return pile.map(x=>x.ch).join('')+'[kkkkkk]'+positions.join(',');}
 function decryptC(text){const marker='[kkkkkk]',at=text.lastIndexOf(marker);if(at<0)return{text:'[错误]',errors:1};const pile=cChars(text.slice(0,at)),tail=text.slice(at+marker.length);if(!/^\d+(,\d+)*$/.test(tail))return{text:'[错误]',errors:1};const p=tail.split(',').map(Number);if(p.some(x=>!Number.isSafeInteger(x)||x<1||x>pile.length)||new Set(p).size!==p.length)return{text:'[错误]',errors:1};return{text:p.map(x=>pile[x-1]).join(''),errors:0};}
@@ -241,7 +241,7 @@ function submitValue(value){
     return;
   }
   if(mode==='cText'){pendingCText=value;mode='cCount';setPrompt('请输入多余字符数：','');return;}
-  if(mode==='cCount'){const n=Number(value.trim());if(!/^\d+$/.test(value.trim())||!Number.isSafeInteger(n)||n<0||n>10000){addLine('请输入 0 到 10000 之间的整数。','warning');setPrompt('请输入多余字符数：','');return;}addCipher(encryptC(pendingCText,n),'C 加密结果');pendingCText='';returnToMenu();return;}
+  if(mode==='cCount'){const normalized=value.trim().replace(/[０-９]/g,ch=>String(ch.charCodeAt(0)-0xFF10));const n=Number(normalized);if(normalized===''||!Number.isFinite(n)||!Number.isInteger(n)||n<0||n>10000){addLine('请输入 0 到 10000 之间的整数（例如 5）。','warning');setPrompt('请输入多余字符数：','');return;}try{const cipher=encryptC(pendingCText,n);addCipher(cipher,'C 加密结果');pendingCText='';returnToMenu();}catch(error){addLine('C 加密失败：'+(error&&error.message?error.message:'未知错误'),'warning');setPrompt('请输入多余字符数：','');}return;}
   if(mode.startsWith('encrypt')){
     const scheme=mode.slice(-1);
     try{
