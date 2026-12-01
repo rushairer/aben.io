@@ -151,11 +151,16 @@ button{cursor:pointer}
 .cell-stamp.owner-y{border:1px solid #4ba9ff;border-radius:7px;padding:2px;background:#14528b55}.cell-stamp.owner-d{border:1px solid #ff7777;border-radius:7px;padding:2px;background:#8d292955}.cell.owner-y{border-color:#398bd0}.cell.owner-d{border-color:#bd4b50}
 .durability-wrap{display:flex;align-items:center;gap:3px;width:100%;max-width:48px}.durability-bar{height:4px;background:#263744;border-radius:8px;overflow:hidden;flex:1;min-width:16px}.durability-bar i{display:block;height:100%;background:linear-gradient(90deg,#ef8b59,#f3d078)}.durability-wrap small{font-size:7px;color:#fff;white-space:nowrap}
 .direction-grid{display:grid;grid-template-columns:repeat(3,38px);gap:5px;justify-content:center}.direction-grid button{padding:7px 0;font-size:18px}.projectile{position:absolute;z-index:4;font-size:27px;filter:drop-shadow(0 0 8px #ffd45e);animation:projectile-pulse .2s infinite alternate}@keyframes projectile-pulse{from{transform:scale(.8)}to{transform:scale(1.2)}}
+
+.cell.lit{box-shadow:inset 0 0 0 1px #f8d879,0 0 13px #f2c85a55;background-image:radial-gradient(circle at 50% 45%,#ffe9a44a,transparent 78%)}
+.cell.lamp-lit{box-shadow:inset 0 0 0 2px #ffe28a,0 0 22px #f7cf5c99;background-color:#66552b}
+.cell.lamp-lit .cell-icon{filter:drop-shadow(0 0 8px #ffdf75)}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <script>
+
 
 
 
@@ -232,16 +237,35 @@ function unplacePiece(id){
  if(["Y","D"].some(p=>state.playerPositions[p]===t.position)){msg("玩家所在格不能取回地形棋子。","warn");render();return;}
  state.terrainPieces=state.terrainPieces.filter(x=>x.id!==id);msg("地形棋子已取回。","");render();
 }
+function isNightTime(){const hour=Math.floor(state.timeMinutes/40);return hour<9||hour>=27;}
+function isDarkDangerTime(){const hour=Math.floor(state.timeMinutes/40);return hour<6||hour>=30;}
+function isIlluminated(index){
+ if(index===null||index===undefined)return false;
+ const x=index%state.config.cols,y=Math.floor(index/state.config.cols);
+ return state.terrainPieces.some(lamp=>{
+  if(lamp.type!==5)return false;
+  const lx=lamp.position%state.config.cols,ly=Math.floor(lamp.position/state.config.cols);
+  return Math.max(Math.abs(x-lx),Math.abs(y-ly))<=2;
+ });
+}
+function loseByDarkness(player){
+ const winner=player==="Y"?"D":"Y";
+ state.gameOver=true;state.winner=winner;
+ state.endMessage=player+" 方在夜间离开灯光照明范围，"+player+" 方失败，"+winner+" 方获胜。";
+ state.selectedPiece=null;state.cannonOrders={};state.actionLocked=false;
+ msg(state.endMessage,"warn");render();
+}
 function finishTurn(p,action){
  let total=state.timeMinutes+Math.round(state.config.stepHours*40),cycles=Math.floor(total/1440);
  state.timeMinutes=total%1440;state.timeCycles+=cycles;
+ if(isDarkDangerTime()&&!isIlluminated(state.playerPositions[p])){loseByDarkness(p);return;}
  state.history.unshift({player:p,action,time:clock(state.timeMinutes),cycle:state.timeCycles});
  state.selectedPiece=null;state.aimingCannonId=null;state.currentTurn=p==="Y"?"D":"Y";
  msg(p+" 完成"+action+"。"+(cycles?"36 小时周期已循环。":"")+"现在轮到 "+state.currentTurn+"。","good");render();
 }
 function demolish(p,index){
  let origin=state.playerPositions[p],t=tileAt(index);
- if(origin===null||!near(origin,true).includes(index)){msg("只能拆除自己周围八格内的棋子。","warn");render();return;}
+ if(state.phase===3&&(origin===null||!near(origin,true).includes(index))){msg("第三阶段只能拆除自己周围八格内的棋子。","warn");render();return;}
  if(!t){msg("目标格没有地形棋子。","warn");render();return;}
  if(["Y","D"].some(x=>state.playerPositions[x]===index)){msg("玩家所在格不能直接拆除。","warn");render();return;}
  state.terrainPieces=state.terrainPieces.filter(x=>x.id!==t.id);state.selectedPiece=null;
@@ -353,17 +377,17 @@ function renderSetup(){
 function renderCell(i){
  let t=tileAt(i),type=t?TYPES[t.type]:null,players=["Y","D"].filter(p=>state.playerPositions[p]===i);
  let side=state.phase===2?state.placementSide:state.currentTurn;
- let legal=(state.selectedPiece==="demolish"&&state.playerPositions[side]!==null&&near(state.playerPositions[side],true).includes(i)&&!!t)||
+ let legal=(state.selectedPiece==="demolish"&&!!t&&(state.phase===2||(state.playerPositions[side]!==null&&near(state.playerPositions[side],true).includes(i))))||
  (state.phase===3&&state.selectedPiece===state.currentTurn&&near(state.playerPositions[state.currentTurn],false).includes(i)&&walkable(i))||
  (state.phase===3&&state.selectedPiece&&state.selectedPiece.startsWith("buy-")&&near(state.playerPositions[state.currentTurn],true).includes(i)&&!t);
- let owner=t&&t.owner?" owner-"+t.owner.toLowerCase():"",inside="";
+ let owner=t&&t.owner?" owner-"+t.owner.toLowerCase():"",lit=isNightTime()&&isIlluminated(i),inside="";
  if(t){inside='<div class="cell-stamp'+owner+'" data-piece-id="'+t.id+'"><span class="cell-icon">'+type.icon+'</span><span class="cell-name">'+type.name+'</span>';
   if(type.max>0&&t.durability<type.max){let pct=Math.max(0,t.durability/type.max*100);inside+='<span class="durability-wrap"><span class="durability-bar"><i style="width:'+pct+'%"></i></span><small>'+Math.max(0,t.durability)+'/'+type.max+'</small></span>';}
   inside+='</div>';
  }else inside='<span class="cell-empty-mark">＋</span>';
  if(players.length)inside+='<div class="tokens">'+players.map(p=>'<span class="player-token '+p.toLowerCase()+(state.phase===3&&p===state.currentTurn?" active":"")+'" data-piece-id="'+p+'">'+p+'</span>').join("")+'</div>';
  if(state.projectilePositions.includes(i))inside+='<span class="projectile">✹</span>';
- return '<button type="button" class="cell '+(type?type.cls:"empty")+owner+(legal?" legal":"")+'" data-cell="'+i+'">'+inside+'</button>';
+ return '<button type="button" class="cell '+(type?type.cls:"empty")+owner+(lit?" lit":"")+(type&&type.cls==="lamp"&&isNightTime()?" lamp-lit":"")+(legal?" legal":"")+'" data-cell="'+i+'">'+inside+'</button>';
 }
 function renderBoard(){let a=[];for(let i=0;i<state.config.cols*state.config.rows;i++)a.push(renderCell(i));return '<section class="panel board-panel"><div class="board-heading"><h2>棋盘</h2><span>'+state.config.cols+' 列 × '+state.config.rows+' 行</span></div><div class="board-scroll"><div class="board" style="--cols:'+state.config.cols+'">'+a.join("")+'</div></div><div class="board-note">金色高亮为当前可操作格；摆棋阶段免费，第三阶段购买、拆除、移动、开炮都消耗一步。</div></section>';}
 function card(id){
@@ -425,6 +449,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
