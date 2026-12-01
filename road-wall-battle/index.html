@@ -159,13 +159,14 @@ button{cursor:pointer}
 
 
 
+
 (function(){
 "use strict";
 const TYPES={1:{name:"路",icon:"🛣️",cls:"road",max:0},2:{name:"墙",icon:"🧱",cls:"wall",max:300},3:{name:"源",icon:"🔋",cls:"source",max:0},4:{name:"炮",icon:"🎯",cls:"cannon",max:0},5:{name:"灯",icon:"💡",cls:"lamp",max:0},6:{name:"家",icon:"🏠",cls:"home",max:500}};
 const COST={1:100,2:100,3:400,4:250,5:50,6:600};
 const DIRS=[["nw","↖",-1,-1],["n","↑",0,-1],["ne","↗",1,-1],["w","←",-1,0],["e","→",1,0],["sw","↙",-1,1],["s","↓",0,1],["se","↘",1,1]];
 const root=document.getElementById("app");
-const state={phase:1,config:{cols:8,rows:6,coinsY:1000,coinsD:1000,stepHours:1,startHour:0,startMinute:0,tiles:[1,2,3,4,5,6]},terrainPieces:[],nextTerrainId:1,playerPositions:{Y:null,D:null},placementSide:"Y",selectedPiece:null,currentTurn:"Y",timeMinutes:0,timeCycles:0,history:[],gameOver:false,winner:null,endMessage:"",message:"",messageKind:"",aimingCannonId:null,projectilePosition:null,actionLocked:false};
+const state={phase:1,config:{cols:8,rows:6,coinsY:1000,coinsD:1000,stepHours:1,startHour:0,startMinute:0,tiles:[1,2,3,4,5,6]},terrainPieces:[],nextTerrainId:1,playerPositions:{Y:null,D:null},placementSide:"Y",selectedPiece:null,currentTurn:"Y",timeMinutes:0,timeCycles:0,history:[],gameOver:false,winner:null,endMessage:"",message:"",messageKind:"",aimingCannonId:null,projectilePositions:[],cannonOrders:{},actionLocked:false};
 let drag=null,ghost=null;
 function fmt(n){return Math.round(n).toLocaleString("zh-CN");}
 function clock(n){return String(Math.floor(n/40)).padStart(2,"0")+":"+String(n%40).padStart(2,"0");}
@@ -204,7 +205,7 @@ function startPlacement(){
   state.config={cols,rows,coinsY,coinsD,stepHours,startHour,startMinute,tiles};
   state.terrainPieces=[];state.nextTerrainId=1;state.playerPositions={Y:null,D:null};state.placementSide="Y";
   state.timeMinutes=startHour*40+startMinute;state.timeCycles=0;state.history=[];state.currentTurn="Y";
-  state.selectedPiece=null;state.aimingCannonId=null;state.gameOver=false;state.winner=null;state.endMessage="";
+  state.selectedPiece=null;state.aimingCannonId=null;state.cannonOrders={};state.gameOver=false;state.winner=null;state.endMessage="";
   msg("选择 Y 或 D 作为摆棋方。地形棋子免费，Y、D 必须放在路或家上。","good");state.phase=2;render();
  }catch(e){document.getElementById("setup-error").textContent=e.message;}
 }
@@ -268,35 +269,50 @@ function chooseCannon(id){if(!usableCannons(state.currentTurn).some(t=>t.id===id
 function loseByBlast(victim,shooter){
  let winner=victim===shooter?(shooter==="Y"?"D":"Y"):shooter;
  state.gameOver=true;state.winner=winner;state.endMessage=victim+" 方棋子被炮弹击中，"+victim+" 方失败，"+winner+" 方获胜。";
- state.actionLocked=false;state.projectilePosition=null;state.aimingCannonId=null;state.selectedPiece=null;msg(state.endMessage,"warn");render();
+ state.actionLocked=false;state.projectilePositions=[];state.aimingCannonId=null;state.cannonOrders={};state.selectedPiece=null;msg(state.endMessage,"warn");render();
 }
 function wait(ms){return new Promise(r=>setTimeout(r,ms));}
-async function fireCannon(id,direction){
+async function fireSalvo(){
  if(state.actionLocked||state.gameOver)return;
- let shooter=state.currentTurn,c=state.terrainPieces.find(t=>t.id===id);
- let dirs={nw:[-1,-1],n:[0,-1],ne:[1,-1],w:[-1,0],e:[1,0],sw:[-1,1],s:[0,1],se:[1,1]},d=dirs[direction];
- if(!c||!d||!usableCannons(shooter).some(t=>t.id===id)){msg("炮当前不可使用。","warn");render();return;}
- state.actionLocked=true;state.aimingCannonId=null;state.selectedPiece=null;
- let x=c.position%state.config.cols,y=Math.floor(c.position/state.config.cols),result="开炮（炮弹飞出棋盘）";
- while(true){
-  x+=d[0];y+=d[1];if(x<0||x>=state.config.cols||y<0||y>=state.config.rows)break;
-  let i=y*state.config.cols+x;state.projectilePosition=i;render();await wait(100);
-  let victim=["Y","D"].find(p=>p!==shooter&&state.playerPositions[p]===i);
-  if(victim){loseByBlast(victim,shooter);return;}
-  if(state.playerPositions[shooter]===i)continue;
-  let t=tileAt(i);
-  if(t&&(!t.owner||t.owner!==shooter)){
-   t.durability-=100;
-   if(t.durability<0){
-    state.terrainPieces=state.terrainPieces.filter(x=>x.id!==t.id);
-    let reward=Math.floor(COST[t.type]*0.6);
-    if(reward)setCoins(shooter,coins(shooter)+reward);
-    result="摧毁"+TYPES[t.type].name+(reward?"，获得"+reward+"金币":"");
-   }else result="命中"+TYPES[t.type].name+"，耐久降至"+t.durability;
-   break;
+ const shooter=state.currentTurn;
+ const cannons=usableCannons(shooter).filter(c=>state.cannonOrders[c.id]);
+ if(!cannons.length){msg("请先为至少一门激活炮选择发射方向。","warn");render();return;}
+ state.actionLocked=true;state.selectedPiece=null;state.aimingCannonId=null;
+ const projectiles=cannons.map(c=>{
+  const dir=DIRS.find(d=>d[0]===state.cannonOrders[c.id]);
+  return {cannonId:c.id,x:c.position%state.config.cols,y:Math.floor(c.position/state.config.cols),dx:dir[2],dy:dir[3],active:true,result:"炮弹飞出棋盘"};
+ });
+ state.cannonOrders={};
+ msg(shooter+" 方发动 "+projectiles.length+" 门炮齐射！","good");render();
+ while(projectiles.some(p=>p.active)&&!state.gameOver){
+  for(const p of projectiles){
+   if(!p.active)continue;
+   p.x+=p.dx;p.y+=p.dy;
+   if(p.x<0||p.x>=state.config.cols||p.y<0||p.y>=state.config.rows){p.active=false;continue;}
+   const index=p.y*state.config.cols+p.x;
+   const victim=["Y","D"].find(side=>side!==shooter&&state.playerPositions[side]===index);
+   if(victim){loseByBlast(victim,shooter);return;}
+   if(state.playerPositions[shooter]===index)continue;
+   const tile=tileAt(index);
+   if(tile&&(!tile.owner||tile.owner!==shooter)){
+    tile.durability-=100;
+    if(tile.durability<0){
+     state.terrainPieces=state.terrainPieces.filter(t=>t.id!==tile.id);
+     const reward=Math.floor(COST[tile.type]*0.6);
+     setCoins(shooter,coins(shooter)+reward);
+     p.result="摧毁"+TYPES[tile.type].name+"，获得"+reward+"金币";
+    }else p.result="命中"+TYPES[tile.type].name+"，耐久降至"+tile.durability;
+    p.active=false;
+   }
   }
+  state.projectilePositions=projectiles.filter(p=>p.active).map(p=>p.y*state.config.cols+p.x);
+  render();
+  await wait(100);
  }
- state.projectilePosition=null;state.actionLocked=false;finishTurn(shooter,result);
+ state.projectilePositions=[];
+ state.actionLocked=false;
+ const results=projectiles.map((p,i)=>"第"+(i+1)+"门炮："+p.result).join("；");
+ finishTurn(shooter,"多炮齐射（"+results+"）");
 }
 function handleCell(index){
  if(state.actionLocked)return;
@@ -314,7 +330,7 @@ function selectPiece(id){
 function startGame(){
  if(!playersReady()){msg("Y、D 必须各自位于路或家上。","warn");render();return;}
  state.phase=3;state.currentTurn="Y";state.timeMinutes=state.config.startHour*40+state.config.startMinute;state.timeCycles=0;
- state.history=[];state.gameOver=false;state.winner=null;state.endMessage="";state.selectedPiece=null;state.aimingCannonId=null;
+ state.history=[];state.gameOver=false;state.winner=null;state.endMessage="";state.selectedPiece=null;state.aimingCannonId=null;state.cannonOrders={};
  msg("游戏开始，Y 先手。每小时为40分钟。","good");render();
 }
 function reset(){state.phase=1;state.selectedPiece=null;state.aimingCannonId=null;msg("","");render();}
@@ -346,7 +362,7 @@ function renderCell(i){
   inside+='</div>';
  }else inside='<span class="cell-empty-mark">＋</span>';
  if(players.length)inside+='<div class="tokens">'+players.map(p=>'<span class="player-token '+p.toLowerCase()+(state.phase===3&&p===state.currentTurn?" active":"")+'" data-piece-id="'+p+'">'+p+'</span>').join("")+'</div>';
- if(state.projectilePosition===i)inside+='<span class="projectile">✹</span>';
+ if(state.projectilePositions.includes(i))inside+='<span class="projectile">✹</span>';
  return '<button type="button" class="cell '+(type?type.cls:"empty")+owner+(legal?" legal":"")+'" data-cell="'+i+'">'+inside+'</button>';
 }
 function renderBoard(){let a=[];for(let i=0;i<state.config.cols*state.config.rows;i++)a.push(renderCell(i));return '<section class="panel board-panel"><div class="board-heading"><h2>棋盘</h2><span>'+state.config.cols+' 列 × '+state.config.rows+' 行</span></div><div class="board-scroll"><div class="board" style="--cols:'+state.config.cols+'">'+a.join("")+'</div></div><div class="board-note">金色高亮为当前可操作格；摆棋阶段免费，第三阶段购买、拆除、移动、开炮都消耗一步。</div></section>';}
@@ -362,9 +378,13 @@ function renderStage2(){
 function history(){if(!state.history.length)return '<div class="history-empty">还没有行动记录。</div>';return '<div class="history">'+state.history.slice(0,12).map(h=>'<div class="history-item"><b>'+h.player+'</b><span>'+h.action+'</span><span style="margin-left:auto">第'+(h.cycle+1)+'轮 '+h.time+'</span></div>').join("")+'</div>';}
 function renderStage3(){
  let p=state.currentTurn,buy=state.config.tiles.map(n=>'<div class="piece-card '+TYPES[n].cls+(state.selectedPiece==="buy-"+n?" selected":"")+'" data-piece-id="buy-'+n+'"><div class="piece-icon">'+TYPES[n].icon+'</div><div><div class="piece-name">'+TYPES[n].name+'</div><div class="piece-desc">购买放置 · '+COST[n]+'金币</div></div><span class="piece-status">'+(coins(p)>=COST[n]?"可购买":"金币不足")+'</span></div>').join("");
- let guns=usableCannons(p).map(c=>'<button class="button secondary" data-action="use-cannon" data-cannon-id="'+c.id+'">使用炮 · '+cellName(c.position)+'</button>').join("");
- let aim=state.aimingCannonId?'<div class="rule-box"><strong>选择炮击方向</strong><div class="direction-grid">'+DIRS.map(d=>'<button class="button secondary" data-direction="'+d[0]+'">'+d[1]+'</button>').join("")+'</div></div>':"";
- return '<main class="play-layout"><aside class="panel side-panel"><div class="eyebrow">PHASE 03</div><h2 class="side-title">当前回合</h2><div class="turn-card '+(p==="D"?"d-turn":"")+'"><div class="turn-kicker">NOW PLAYING</div><div class="turn-main">'+p+' 方行动</div><div class="turn-detail">'+(p==="Y"?"蓝方":"红方")+'</div></div><h3 class="side-title">购买地形棋子</h3><div class="piece-list">'+buy+'</div><div class="button-row"><button class="button '+(state.selectedPiece==="demolish"?"danger":"ghost")+'" data-action="demolish-mode">拆除周围棋子（返还60%）</button></div><h3 class="side-title">已激活的炮</h3><div class="button-row">'+(guns||'<span class="piece-desc">无可用炮。炮需与源正交相邻，玩家在炮周围八格内。</span>')+'</div>'+aim+'<div class="message '+state.messageKind+'">'+(state.message||"Y 先手。")+'</div><div class="button-row"><button class="button ghost" data-action="cancel-selection">取消选择</button><button class="button danger" data-action="reset-game">重新设置</button></div></aside>'+renderBoard()+
+ let guns=usableCannons(p).map(c=>{
+  const selected=state.cannonOrders[c.id];
+  return '<div class="rule-box cannon-order"><strong>炮 · '+cellName(c.position)+'</strong><div class="direction-grid">'+DIRS.map(d=>'<button class="button '+(selected===d[0]?'primary':'secondary')+'" data-cannon-direction="'+c.id+'" data-direction="'+d[0]+'">'+d[1]+'</button>').join("")+'</div><span class="piece-desc">'+(selected?"已选择方向："+DIRS.find(d=>d[0]===selected)[1]:"请选择这门炮的方向")+'</span></div>';
+ }).join("");
+ let readyCannons=usableCannons(p).filter(c=>state.cannonOrders[c.id]).length;
+ let aim=usableCannons(p).length?'<div class="button-row"><button class="button primary" data-action="fire-salvo" '+(readyCannons?'':'disabled')+'>发射已选炮弹（'+readyCannons+' 门）</button><button class="button ghost" data-action="clear-cannon-orders">清空方向</button></div>':"";
+ return '<main class="play-layout"><aside class="panel side-panel"><div class="eyebrow">PHASE 03</div><h2 class="side-title">当前回合</h2><div class="turn-card '+(p==="D"?"d-turn":"")+'"><div class="turn-kicker">NOW PLAYING</div><div class="turn-main">'+p+' 方行动</div><div class="turn-detail">'+(p==="Y"?"蓝方":"红方")+'</div></div><h3 class="side-title">购买地形棋子</h3><div class="piece-list">'+buy+'</div><div class="button-row"><button class="button '+(state.selectedPiece==="demolish"?"danger":"ghost")+'" data-action="demolish-mode">拆除周围棋子（返还60%）</button></div><h3 class="side-title">已激活的炮（独立选择方向）</h3>'+(guns||'<span class="piece-desc">无可用炮。炮需与源正交相邻，玩家在炮周围八格内。</span>')+aim+'<div class="message '+state.messageKind+'">'+(state.message||"Y 先手。")+'</div><div class="button-row"><button class="button ghost" data-action="cancel-selection">取消选择</button><button class="button danger" data-action="reset-game">重新设置</button></div></aside>'+renderBoard()+
  '<aside class="panel side-panel right-panel"><div class="eyebrow">MATCH STATUS</div><h2 class="side-title">对局信息</h2><div class="rule-box"><strong>时间推进</strong><div style="font-size:24px;font-weight:950;color:#ffdfa0">'+clock(state.timeMinutes)+'</div><span style="font-size:11px;color:var(--muted)">已完成 '+state.timeCycles+' 轮 · 每小时40分钟</span><div class="mini-progress" style="margin-top:10px"><span style="width:'+(state.timeMinutes/1440*100)+'%"></span></div></div><div class="rule-box"><strong>棋子耐久 / 价格</strong><ul><li>路：0 / 100</li><li>墙：300 / 100</li><li>源：0 / 400</li><li>炮：0 / 250</li><li>灯：0 / 50</li><li>家：500 / 600</li></ul></div><div class="rule-box"><strong>炮击规则</strong><ul><li>炮与源上下左右相邻时激活</li><li>炮周围八格内的玩家可使用</li><li>炮弹八方向飞行，命中造成100伤害</li><li>摧毁敌方棋子返还原价20%</li><li>玩家所在格被击中则失败</li></ul></div><h3 class="side-title">最近行动</h3>'+history()+'</aside></main>';
 }
 function renderEnd(){if(!state.gameOver)return "";return '<div class="end-overlay"><div class="end-card"><div class="eyebrow">MATCH FINISHED</div><h2>'+state.winner+' 方获胜</h2><div class="end-clock">VICTORY</div><p>'+state.endMessage+'</p><div class="button-row" style="justify-content:center"><button class="button primary" data-action="reset-game">重新设置对局</button></div></div></div>';}
@@ -374,11 +394,12 @@ function action(a,t){
  if(a==="cancel-selection"){state.selectedPiece=null;state.aimingCannonId=null;msg("已取消选择。","");render();return;}
  if(a==="side-y"||a==="side-d"){state.placementSide=a==="side-y"?"Y":"D";state.selectedPiece=null;msg("当前摆棋方："+state.placementSide,"");render();return;}
  if(a==="demolish-mode"){state.selectedPiece=state.selectedPiece==="demolish"?null:"demolish";msg(state.selectedPiece?"选择周围八格内要拆除的棋子。":"已退出拆除模式。","");render();return;}
- if(a==="use-cannon"){chooseCannon(t.dataset.cannonId);return;}
+ if(a==="fire-salvo"){fireSalvo();return;}
+ if(a==="clear-cannon-orders"){state.cannonOrders={};msg("已清空所有炮的方向选择。","");render();return;}
 }
 root.addEventListener("click",e=>{
  let a=e.target.closest("[data-action]");if(a){action(a.dataset.action,a);return;}
- let d=e.target.closest("[data-direction]");if(d&&state.aimingCannonId){fireCannon(state.aimingCannonId,d.dataset.direction);return;}
+ let d=e.target.closest("[data-direction]");if(d&&d.dataset.cannonDirection){state.cannonOrders[d.dataset.cannonDirection]=d.dataset.direction;msg("已为一门炮选择方向，可以继续设置其他炮。","good");render();return;}
  let cell=e.target.closest("[data-cell]");
  if(cell&&(state.selectedPiece==="demolish"||(state.selectedPiece&&state.selectedPiece.startsWith("buy-")))){handleCell(+cell.dataset.cell);return;}
  if(e.target.closest("[data-piece-id]"))return;if(cell)handleCell(+cell.dataset.cell);
@@ -404,6 +425,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
