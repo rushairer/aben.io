@@ -145,6 +145,12 @@ button{cursor:pointer}
 @media(max-width:1050px){.play-layout{grid-template-columns:220px minmax(0,1fr)}.play-layout .right-panel{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:15px}.play-layout .right-panel .rule-box{margin-top:0}.play-layout .right-panel .history{max-height:150px}}
 @media(max-width:700px){.app-shell{padding:16px 12px 28px}.header{align-items:flex-start}.brand-mark{width:44px;height:44px;border-radius:14px}.version{font-size:10px;padding:7px 9px}.step{padding:10px 8px;gap:7px}.step strong{font-size:11px}.step-number{width:24px;height:24px}.setup-layout{grid-template-columns:1fr}.play-layout{grid-template-columns:1fr}.play-layout .right-panel{grid-column:auto;display:block}.play-layout .right-panel .rule-box{margin-top:12px}.scoreboard{grid-template-columns:1fr 1fr;gap:8px}.timer-card{grid-column:1/-1;grid-row:1}.score-card{padding:10px 12px}.score-value{font-size:16px}.board-panel{padding:12px}.side-panel{padding:15px}.piece-list{grid-template-columns:repeat(2,minmax(0,1fr))}.piece-card{padding:8px;gap:7px}.piece-status{font-size:9px}.form-grid{gap:11px}.piece-legend{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:390px){.brand p{font-size:11px}.version{display:none}.form-grid{grid-template-columns:1fr}.field.full{grid-column:auto}.piece-list{grid-template-columns:1fr}}
+
+.player-chip{color:#fff;background:linear-gradient(145deg,#4db4ff,#1765c7)}.player-chip.y{background:linear-gradient(145deg,#4db4ff,#1765c7)}.player-chip.d{background:linear-gradient(145deg,#ff8b85,#c52f38)}
+.player-token{color:#fff;background:linear-gradient(145deg,#4db4ff,#1765c7);border-color:#d9efff}.player-token.y{background:linear-gradient(145deg,#4db4ff,#1765c7);border-color:#d9efff}.player-token.d{background:linear-gradient(145deg,#ff8b85,#c52f38);border-color:#ffe0df}
+.cell-stamp.owner-y{border:1px solid #4ba9ff;border-radius:7px;padding:2px;background:#14528b55}.cell-stamp.owner-d{border:1px solid #ff7777;border-radius:7px;padding:2px;background:#8d292955}.cell.owner-y{border-color:#398bd0}.cell.owner-d{border-color:#bd4b50}
+.durability-wrap{display:flex;align-items:center;gap:3px;width:100%;max-width:48px}.durability-bar{height:4px;background:#263744;border-radius:8px;overflow:hidden;flex:1;min-width:16px}.durability-bar i{display:block;height:100%;background:linear-gradient(90deg,#ef8b59,#f3d078)}.durability-wrap small{font-size:7px;color:#fff;white-space:nowrap}
+.direction-grid{display:grid;grid-template-columns:repeat(3,38px);gap:5px;justify-content:center}.direction-grid button{padding:7px 0;font-size:18px}.projectile{position:absolute;z-index:4;font-size:27px;filter:drop-shadow(0 0 8px #ffd45e);animation:projectile-pulse .2s infinite alternate}@keyframes projectile-pulse{from{transform:scale(.8)}to{transform:scale(1.2)}}
 </style>
 </head>
 <body>
@@ -152,443 +158,246 @@ button{cursor:pointer}
 <script>
 (function(){
 "use strict";
-const TYPES={
- 1:{name:"路",icon:"🛣️",cls:"road",desc:"可通行"},
- 2:{name:"墙",icon:"🧱",cls:"wall",desc:"不可通行"},
- 3:{name:"源",icon:"🔋",cls:"source",desc:"不可通行"},
- 4:{name:"炮",icon:"🎯",cls:"cannon",desc:"不可通行"},
- 5:{name:"灯",icon:"💡",cls:"lamp",desc:"不可通行"},
- 6:{name:"家",icon:"🏠",cls:"home",desc:"可通行"}
-};
+const TYPES={1:{name:"路",icon:"🛣️",cls:"road",max:0},2:{name:"墙",icon:"🧱",cls:"wall",max:300},3:{name:"源",icon:"🔋",cls:"source",max:0},4:{name:"炮",icon:"🎯",cls:"cannon",max:0},5:{name:"灯",icon:"💡",cls:"lamp",max:0},6:{name:"家",icon:"🏠",cls:"home",max:500}};
+const COST={1:100,2:100,3:400,4:250,5:50,6:600};
+const DIRS=[["nw","↖",-1,-1],["n","↑",0,-1],["ne","↗",1,-1],["w","←",-1,0],["e","→",1,0],["sw","↙",-1,1],["s","↓",0,1],["se","↘",1,1]];
 const root=document.getElementById("app");
-const state={
- phase:1,
- config:{cols:8,rows:6,coinsY:1000,coinsD:1000,stepHours:1,tiles:[1,2,3,4,5,6]},
- terrainPieces:[],
- nextTerrainId:1,
- playerPositions:{Y:null,D:null},
- selectedPiece:null,
- currentTurn:"Y",
- timeMinutes:0,
- timeCycles:0,
- history:[],
- gameOver:false,
- message:"",
- messageKind:""
-};
-let dragState=null;
-let ghost=null;
-
-function fmtNumber(n){return Math.round(n).toLocaleString("zh-CN");}
-function fmtTime(minutes){
- const h=Math.floor(minutes/60);
- const m=minutes%60;
- return String(h).padStart(2,"0")+":"+String(m).padStart(2,"0");
-}
-function pieceMeta(id){
- if(id==="Y")return {name:"Y",icon:"Y",desc:"Y 方棋子",cls:"player-y"};
- if(id==="D")return {name:"D",icon:"D",desc:"D 方棋子",cls:"player-d"};
- const n=id.startsWith("palette-")?Number(id.slice(8)):Number(id.split("-")[1]);
- return {name:TYPES[n].name,icon:TYPES[n].icon,desc:TYPES[n].desc,cls:TYPES[n].cls};
-}
-function tileAt(index,ignoreId){
- return state.terrainPieces.find(tile=>tile.position===index&&tile.id!==ignoreId)||null;
-}
-function tileTypeAt(index){
- const tile=tileAt(index);
- return tile?tile.type:null;
-}
-function walkable(index){
- const n=tileTypeAt(index);
- return n===1||n===6;
-}
-function positionOf(id){
- if(id==="Y"||id==="D")return state.playerPositions[id];
- const tile=state.terrainPieces.find(piece=>piece.id===id);
- return tile?tile.position:null;
-}
-function setMessage(text,kind){
- state.message=text;
- state.messageKind=kind||"";
-}
-function parsePieceNumbers(raw){
- const value=String(raw||"").trim().replace(/[，、；;]/g,",");
- if(!value)throw new Error("请至少输入路和家对应的编号。");
- let parts;
- if(/[,\s]/.test(value))parts=value.split(/[,\s]+/).filter(Boolean);
- else parts=Array.from(value);
- const nums=parts.map(x=>Number(x));
- if(nums.some(n=>!Number.isInteger(n)||n<1||n>6))throw new Error("棋子编号只能是 1 到 6，例如：1,2,4,6。");
- const unique=Array.from(new Set(nums)).sort((a,b)=>a-b);
- if(!unique.includes(1)||!unique.includes(6))throw new Error("必须同时选择 1（路）和 6（家）。");
- return unique;
-}
-function startPlacement(){
- const cols=Number(document.getElementById("cols").value);
- const rows=Number(document.getElementById("rows").value);
- const coinsY=Number(document.getElementById("coinsY").value);
- const coinsD=Number(document.getElementById("coinsD").value);
- const stepHours=Number(document.getElementById("stepHours").value);
- const error=document.getElementById("setup-error");
- try{
-  const tiles=parsePieceNumbers(document.getElementById("pieceNumbers").value);
-  if(!Number.isInteger(cols)||cols<3||cols>12)throw new Error("棋盘长度（列数）请设置为 3–12。");
-  if(!Number.isInteger(rows)||rows<3||rows>12)throw new Error("棋盘宽度（行数）请设置为 3–12。");
-  if(cols*rows<tiles.length)throw new Error("棋盘格数不足，无法摆放所选地形棋子。");
-  if(!Number.isFinite(coinsY)||coinsY<0||coinsY>1000000000)throw new Error("Y 的初始金币必须是 0–1,000,000,000。");
-  if(!Number.isFinite(coinsD)||coinsD<0||coinsD>1000000000)throw new Error("D 的初始金币必须是 0–1,000,000,000。");
-  if(!Number.isFinite(stepHours)||stepHours<=0||stepHours>36)throw new Error("时间速度必须大于 0 且不超过 36 小时/步。");
-  state.config={cols,rows,coinsY,coinsD,stepHours,tiles};
-  state.terrainPieces=[];
-  state.nextTerrainId=1;
-  state.playerPositions={Y:null,D:null};
-  state.selectedPiece=null;
-  state.currentTurn="Y";
-  state.timeMinutes=0;
-  state.timeCycles=0;
-  state.history=[];
-  state.gameOver=false;
-  setMessage("先把选中的地形棋子摆到棋盘上，再将 Y 和 D 放在路或家上。","good");
-  state.phase=2;
-  render();
- }catch(err){
-  error.textContent=err.message;
- }
-}
-function playersReady(){
- return state.playerPositions.Y!==null&&state.playerPositions.D!==null&&walkable(state.playerPositions.Y)&&walkable(state.playerPositions.D);
-}
-const PIECE_COSTS={1:100,2:100,3:400,4:250,5:50,6:600};
-function surroundingCells(index){
- const cols=state.config.cols,rows=state.config.rows,x=index%cols,y=Math.floor(index/cols),cells=[];
+const state={phase:1,config:{cols:8,rows:6,coinsY:1000,coinsD:1000,stepHours:1,startHour:0,startMinute:0,tiles:[1,2,3,4,5,6]},terrainPieces:[],nextTerrainId:1,playerPositions:{Y:null,D:null},placementSide:"Y",selectedPiece:null,currentTurn:"Y",timeMinutes:0,timeCycles:0,history:[],gameOver:false,winner:null,endMessage:"",message:"",messageKind:"",aimingCannonId:null,projectilePosition:null,actionLocked:false};
+let drag=null,ghost=null;
+function fmt(n){return Math.round(n).toLocaleString("zh-CN");}
+function clock(n){return String(Math.floor(n/40)).padStart(2,"0")+":"+String(n%40).padStart(2,"0");}
+function msg(s,k){state.message=s;state.messageKind=k||"";}
+function meta(id){if(id==="Y"||id==="D")return {name:id,icon:id,cls:"player-"+id.toLowerCase()};let n=id.startsWith("palette-")?+id.slice(8):+id.split("-")[1];return {name:TYPES[n].name,icon:TYPES[n].icon,cls:TYPES[n].cls};}
+function tileAt(i,ignore){return state.terrainPieces.find(t=>t.position===i&&t.id!==ignore)||null;}
+function typeAt(i){let t=tileAt(i);return t?t.type:null;}
+function walkable(i){return typeAt(i)===1||typeAt(i)===6;}
+function position(id){if(id==="Y"||id==="D")return state.playerPositions[id];let t=state.terrainPieces.find(t=>t.id===id);return t?t.position:null;}
+function cellName(i){return "第"+(Math.floor(i/state.config.cols)+1)+"行第"+(i%state.config.cols+1)+"列";}
+function near(i,diagonal){
+ if(i===null||i===undefined)return [];
+ let c=state.config.cols,r=state.config.rows,x=i%c,y=Math.floor(i/c),a=[];
  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
-  if(!dx&&!dy)continue;
-  const nx=x+dx,ny=y+dy;
-  if(nx>=0&&nx<cols&&ny>=0&&ny<rows)cells.push(ny*cols+nx);
- }
- return cells;
+  if(!dx&&!dy)continue;if(!diagonal&&Math.abs(dx)+Math.abs(dy)!==1)continue;
+  let nx=x+dx,ny=y+dy;if(nx>=0&&nx<c&&ny>=0&&ny<r)a.push(ny*c+nx);
+ }return a;
 }
-function playerCoins(player){return player==="Y"?state.config.coinsY:state.config.coinsD;}
-function setPlayerCoins(player,value){if(player==="Y")state.config.coinsY=value;else state.config.coinsD=value;}
+function coins(p){return p==="Y"?state.config.coinsY:state.config.coinsD;}
+function setCoins(p,n){if(p==="Y")state.config.coinsY=n;else state.config.coinsD=n;}
+function terrain(type,index,owner){let t={id:"tile-"+type+"-"+state.nextTerrainId++,type,position:index,owner:owner||null,durability:TYPES[type].max};state.terrainPieces.push(t);return t;}
+function playersReady(){return state.playerPositions.Y!==null&&state.playerPositions.D!==null&&walkable(state.playerPositions.Y)&&walkable(state.playerPositions.D);}
+function parseTypes(raw){let v=String(raw||"").trim().replace(/[，、；;]/g,",");let a=/[,\s]/.test(v)?v.split(/[,\s]+/).filter(Boolean):Array.from(v);let n=a.map(Number);if(n.some(x=>!Number.isInteger(x)||x<1||x>6))throw Error("棋子编号只能是 1 到 6。");n=[...new Set(n)].sort();if(!n.includes(1)||!n.includes(6))throw Error("必须选择路（1）和家（6）。");return n;}
+function startPlacement(){
+ let cols=+document.getElementById("cols").value,rows=+document.getElementById("rows").value;
+ let coinsY=+document.getElementById("coinsY").value,coinsD=+document.getElementById("coinsD").value;
+ let stepHours=+document.getElementById("stepHours").value,startHour=+document.getElementById("startHour").value,startMinute=+document.getElementById("startMinute").value;
+ try{
+  let tiles=parseTypes(document.getElementById("pieceNumbers").value);
+  if(!Number.isInteger(cols)||cols<3||cols>12)throw Error("棋盘长度须为 3–12。");
+  if(!Number.isInteger(rows)||rows<3||rows>12)throw Error("棋盘宽度须为 3–12。");
+  if(!Number.isFinite(coinsY)||coinsY<0||!Number.isFinite(coinsD)||coinsD<0)throw Error("初始金币不能小于 0。");
+  if(!Number.isFinite(stepHours)||stepHours<=0||stepHours>36)throw Error("时间速度须大于 0 且不超过 36。");
+  if(!Number.isInteger(startHour)||startHour<0||startHour>5)throw Error("初始小时须为 0–5。");
+  if(!Number.isInteger(startMinute)||startMinute<0||startMinute>39)throw Error("初始分钟须为 0–39。");
+  state.config={cols,rows,coinsY,coinsD,stepHours,startHour,startMinute,tiles};
+  state.terrainPieces=[];state.nextTerrainId=1;state.playerPositions={Y:null,D:null};state.placementSide="Y";
+  state.timeMinutes=startHour*40+startMinute;state.timeCycles=0;state.history=[];state.currentTurn="Y";
+  state.selectedPiece=null;state.aimingCannonId=null;state.gameOver=false;state.winner=null;state.endMessage="";
+  msg("选择 Y 或 D 作为摆棋方。地形棋子免费，Y、D 必须放在路或家上。","good");state.phase=2;render();
+ }catch(e){document.getElementById("setup-error").textContent=e.message;}
+}
 function placePiece(id,index){
  if(state.phase!==2||index<0||index>=state.config.cols*state.config.rows)return;
  if(id==="Y"||id==="D"){
-  if(!walkable(index)){setMessage("Y 和 D 只能放在路（1）或家（6）上。","warn");render();return;}
-  state.playerPositions[id]=index;
-  setMessage(id+" 已放置在 "+cellName(index)+"。","good");
+  if(!walkable(index)){msg("Y 和 D 只能放在路或家上。","warn");render();return;}
+  state.playerPositions[id]=index;msg(id+" 已放置在 "+cellName(index)+"。","good");
  }else if(id.startsWith("palette-")){
-  const type=Number(id.slice(8));
-  if(!TYPES[type]||!state.config.tiles.includes(type)){setMessage("这枚地形棋子不在本局选择范围内。","warn");render();return;}
-  if(tileAt(index)){setMessage("这个格子已经有地形棋子，请选择其他空格。","warn");render();return;}
-  const instance={id:"tile-"+type+"-"+state.nextTerrainId++,type:type,position:index};
-  state.terrainPieces.push(instance);
-  setMessage("已放置第 "+state.terrainPieces.filter(tile=>tile.type===type).length+" 枚"+TYPES[type].name+"。","good");
+  let type=+id.slice(8);if(!state.config.tiles.includes(type))return;
+  if(tileAt(index)){msg("该格已有地形棋子。","warn");render();return;}
+  terrain(type,index,state.placementSide);msg(state.placementSide+" 方免费放置 "+TYPES[type].name+"。","good");
  }else{
-  const tile=state.terrainPieces.find(piece=>piece.id===id);
-  if(!tile)return;
-  const occupied=tileAt(index,id);
-  if(occupied){setMessage("目标格已经有地形棋子，请选择其他空格。","warn");render();return;}
-  const old=tile.position;
-  const playersOnTile=["Y","D"].filter(player=>state.playerPositions[player]===old);
-  tile.position=index;
-  playersOnTile.forEach(player=>{state.playerPositions[player]=index;});
-  setMessage(pieceMeta(id).name+" 已移动到 "+cellName(index)+"。"+(playersOnTile.length?"，其上的 "+playersOnTile.join("、")+" 随地形一起移动。":""),"good");
+  let t=state.terrainPieces.find(x=>x.id===id);if(!t)return;
+  if(tileAt(index,id)){msg("目标格已有地形棋子。","warn");render();return;}
+  let old=t.position;t.position=index;["Y","D"].forEach(p=>{if(state.playerPositions[p]===old)state.playerPositions[p]=index;});
+  msg(TYPES[t.type].name+" 已移动。","good");
  }
- state.selectedPiece=null;
- render();
-}
-function cellName(index){
- return "第"+(Math.floor(index/state.config.cols)+1)+"行第"+(index%state.config.cols+1)+"列";
+ state.selectedPiece=null;render();
 }
 function unplacePiece(id){
- if(state.phase!==2)return;
- if(id.startsWith("palette-"))return;
- if(id==="Y"||id==="D"){
-  state.playerPositions[id]=null;
- }else{
-  const tile=state.terrainPieces.find(piece=>piece.id===id);
-  if(!tile)return;
-  if(["Y","D"].some(player=>state.playerPositions[player]===tile.position)){
-   setMessage("该地形格上有 Y 或 D，不能移除。","warn");render();return;
+ if(state.phase!==2||id==="Y"||id==="D"||id.startsWith("palette-"))return;
+ let t=state.terrainPieces.find(x=>x.id===id);if(!t)return;
+ if(["Y","D"].some(p=>state.playerPositions[p]===t.position)){msg("玩家所在格不能取回地形棋子。","warn");render();return;}
+ state.terrainPieces=state.terrainPieces.filter(x=>x.id!==id);msg("地形棋子已取回。","");render();
+}
+function finishTurn(p,action){
+ let total=state.timeMinutes+Math.round(state.config.stepHours*40),cycles=Math.floor(total/1440);
+ state.timeMinutes=total%1440;state.timeCycles+=cycles;
+ state.history.unshift({player:p,action,time:clock(state.timeMinutes),cycle:state.timeCycles});
+ state.selectedPiece=null;state.aimingCannonId=null;state.currentTurn=p==="Y"?"D":"Y";
+ msg(p+" 完成"+action+"。"+(cycles?"36 小时周期已循环。":"")+"现在轮到 "+state.currentTurn+"。","good");render();
+}
+function demolish(p,index){
+ let origin=state.playerPositions[p],t=tileAt(index);
+ if(origin===null||!near(origin,true).includes(index)){msg("只能拆除自己周围八格内的棋子。","warn");render();return;}
+ if(!t){msg("目标格没有地形棋子。","warn");render();return;}
+ if(["Y","D"].some(x=>state.playerPositions[x]===index)){msg("玩家所在格不能直接拆除。","warn");render();return;}
+ state.terrainPieces=state.terrainPieces.filter(x=>x.id!==t.id);state.selectedPiece=null;
+ if(state.phase===3){let refund=Math.floor(COST[t.type]*0.6);setCoins(p,coins(p)+refund);finishTurn(p,"拆除"+TYPES[t.type].name+"（返还"+refund+"金币）");}
+ else{msg(p+" 方拆除了"+TYPES[t.type].name+"，不返还金币。","good");render();}
+}
+function movePlayer(p,index){
+ if(state.phase!==3||state.gameOver||state.actionLocked)return;
+ let from=state.playerPositions[p];if(p!==state.currentTurn)return;
+ if(!near(from,false).includes(index)){msg("只能上下左右移动一格。","warn");return;}
+ if(!walkable(index)){msg("只能移动到路或家上。","warn");return;}
+ state.playerPositions[p]=index;finishTurn(p,"移动");
+}
+function buyPiece(p,type,index){
+ if(state.phase!==3||state.gameOver||state.actionLocked)return;
+ if(!state.config.tiles.includes(type)){msg("该棋子类型未启用。","warn");render();return;}
+ if(!near(state.playerPositions[p],true).includes(index)){msg("只能在当前玩家周围八格内放置。","warn");render();return;}
+ if(tileAt(index)){msg("目标格已有地形棋子。","warn");render();return;}
+ if(coins(p)<COST[type]){msg("金币不足，需要 "+COST[type]+" 金币。","warn");render();return;}
+ setCoins(p,coins(p)-COST[type]);terrain(type,index,p);finishTurn(p,"购买并放置"+TYPES[type].name);
+}
+function cannonActive(c){return near(c.position,false).some(i=>typeAt(i)===3);}
+function usableCannons(p){let pos=state.playerPositions[p];if(pos===null)return [];return state.terrainPieces.filter(t=>t.type===4&&cannonActive(t)&&near(t.position,true).includes(pos));}
+function chooseCannon(id){if(!usableCannons(state.currentTurn).some(t=>t.id===id)){msg("炮未激活，或当前玩家不在炮周围。","warn");render();return;}state.aimingCannonId=id;state.selectedPiece="aim";msg("选择炮弹方向。","good");render();}
+function loseByBlast(victim,shooter){
+ let winner=victim===shooter?(shooter==="Y"?"D":"Y"):shooter;
+ state.gameOver=true;state.winner=winner;state.endMessage=victim+" 方棋子被炮弹击中，"+victim+" 方失败，"+winner+" 方获胜。";
+ state.actionLocked=false;state.projectilePosition=null;state.aimingCannonId=null;state.selectedPiece=null;msg(state.endMessage,"warn");render();
+}
+function wait(ms){return new Promise(r=>setTimeout(r,ms));}
+async function fireCannon(id,direction){
+ if(state.actionLocked||state.gameOver)return;
+ let shooter=state.currentTurn,c=state.terrainPieces.find(t=>t.id===id);
+ let dirs={nw:[-1,-1],n:[0,-1],ne:[1,-1],w:[-1,0],e:[1,0],sw:[-1,1],s:[0,1],se:[1,1]},d=dirs[direction];
+ if(!c||!d||!usableCannons(shooter).some(t=>t.id===id)){msg("炮当前不可使用。","warn");render();return;}
+ state.actionLocked=true;state.aimingCannonId=null;state.selectedPiece=null;
+ let x=c.position%state.config.cols,y=Math.floor(c.position/state.config.cols),result="开炮（炮弹飞出棋盘）";
+ while(true){
+  x+=d[0];y+=d[1];if(x<0||x>=state.config.cols||y<0||y>=state.config.rows)break;
+  let i=y*state.config.cols+x;state.projectilePosition=i;render();await wait(100);
+  let victim=["Y","D"].find(p=>state.playerPositions[p]===i);
+  if(victim){loseByBlast(victim,shooter);return;}
+  let t=tileAt(i);
+  if(t){
+   t.durability-=100;
+   if(t.durability<0){
+    state.terrainPieces=state.terrainPieces.filter(x=>x.id!==t.id);
+    let reward=t.owner&&t.owner!==shooter?Math.floor(COST[t.type]*0.2):0;
+    if(reward)setCoins(shooter,coins(shooter)+reward);
+    result="摧毁"+TYPES[t.type].name+(reward?"，获得"+reward+"金币":"");
+   }else result="命中"+TYPES[t.type].name+"，耐久降至"+t.durability;
+   break;
   }
-  state.terrainPieces=state.terrainPieces.filter(piece=>piece.id!==id);
  }
- state.selectedPiece=null;
- setMessage(pieceMeta(id).name+" 已从棋盘移除。","");
- render();
+ state.projectilePosition=null;state.actionLocked=false;finishTurn(shooter,result);
+}
+function handleCell(index){
+ if(state.actionLocked)return;
+ if(state.phase===2&&state.selectedPiece==="demolish"){demolish(state.placementSide,index);return;}
+ if(state.phase===3&&state.selectedPiece==="demolish"){demolish(state.currentTurn,index);return;}
+ if(state.phase===2&&state.selectedPiece){placePiece(state.selectedPiece,index);return;}
+ if(state.phase===3&&state.selectedPiece==="Y"||state.phase===3&&state.selectedPiece==="D"){if(state.selectedPiece===state.currentTurn)movePlayer(state.currentTurn,index);return;}
+ if(state.phase===3&&state.selectedPiece&&state.selectedPiece.startsWith("buy-")){buyPiece(state.currentTurn,+state.selectedPiece.slice(4),index);return;}
 }
 function selectPiece(id){
- if(state.phase===3&&id.startsWith("buy-")){
-  state.selectedPiece=id;
-  setMessage("已选择 "+TYPES[Number(id.slice(4))].name+"，选择当前行动方周围八格内的空格即可购买放置。","");
-  render();
- }else if(state.phase===2){
-  state.selectedPiece=id;
-  setMessage("已选择 "+pieceMeta(id).name+"，点击棋盘目标格，或直接拖动棋子。","");
-  render();
- }else if(state.phase===3&&!state.gameOver&&id===state.currentTurn){
-  state.selectedPiece=id;
-  setMessage("已选中 "+id+"。请选择相邻的路或家格，或直接拖动棋子。","");
-  render();
- }
-}
-function neighbors(index){
- const cols=state.config.cols,rows=state.config.rows;
- const x=index%cols,y=Math.floor(index/cols);
- const result=[];
- if(x>0)result.push(index-1);
- if(x<cols-1)result.push(index+1);
- if(y>0)result.push(index-cols);
- if(y<rows-1)result.push(index+cols);
- return result;
-}
-function movePlayer(player,index){
- if(state.phase!==3||state.gameOver)return;
- if(player!==state.currentTurn){setMessage("现在轮到 "+state.currentTurn+" 行动。","warn");return;}
- const from=state.playerPositions[player];
- if(from===null){setMessage(player+" 尚未放置。","warn");return;}
- if(!neighbors(from).includes(index)){setMessage("每次只能向上、下、左、右移动一格。","warn");return;}
- if(!walkable(index)){setMessage("目标格不是路或家，不能进入。","warn");return;}
- state.playerPositions[player]=index;
- const added=Math.round(state.config.stepHours*60);
- const totalMinutes=state.timeMinutes+added;
- const completedCycles=Math.floor(totalMinutes/2160);
- state.timeMinutes=totalMinutes%2160;
- state.timeCycles+=completedCycles;
- state.history.unshift({player:player,from:cellName(from),to:cellName(index),time:fmtTime(state.timeMinutes),cycle:state.timeCycles});
- state.selectedPiece=null;
- state.currentTurn=player==="Y"?"D":"Y";
- if(completedCycles>0){
-  setMessage(player+" 完成一步，36 小时周期已完成，时间循环回到 "+fmtTime(state.timeMinutes)+"。现在轮到 "+state.currentTurn+"，继续下一轮。","good");
- }else{
-  setMessage(player+" 完成一步，游戏时间推进 "+state.config.stepHours+" 小时。现在轮到 "+state.currentTurn+"。","good");
- }
- render();
-}
-function placePurchasedPiece(player,type,index){
- if(state.phase!==3||state.gameOver)return;
- if(!state.config.tiles.includes(type)){setMessage("该棋子类型未在设置阶段启用。","warn");render();return;}
- const origin=state.playerPositions[player];
- if(origin===null||!surroundingCells(origin).includes(index)){setMessage("只能在当前行动方棋子周围一圈的八个格子内放置。","warn");render();return;}
- if(tileAt(index)){setMessage("目标格已有地形棋子，不能重复占用。","warn");render();return;}
- const cost=PIECE_COSTS[type],coins=playerCoins(player);
- if(coins<cost){setMessage(player+" 方金币不足，需要 "+cost+" 金币。","warn");render();return;}
- setPlayerCoins(player,coins-cost);
- state.terrainPieces.push({id:"tile-"+type+"-"+state.nextTerrainId++,type,position:index});
- state.selectedPiece=null;
- setMessage(player+" 方购买并放置 "+TYPES[type].name+"，花费 "+cost+" 金币。","good");
- render();
-}
-function handleCellClick(index){
- if(state.phase===2&&state.selectedPiece){placePiece(state.selectedPiece,index);}
- else if(state.phase===3&&(state.selectedPiece==="Y"||state.selectedPiece==="D")){
-  if(state.selectedPiece===state.currentTurn)movePlayer(state.currentTurn,index);
- }else if(state.phase===3&&state.selectedPiece&&state.selectedPiece.startsWith("buy-")){
-  placePurchasedPiece(state.currentTurn,Number(state.selectedPiece.slice(4)),index);
- }else if(state.phase===3&&!state.gameOver){
-  setMessage("先选择当前行动方的棋子移动，或选择地形棋子进行购买放置。","");
-  render();
- }
+ if(state.phase===3&&id.startsWith("buy-")){state.selectedPiece=id;msg("选择周围八格内的空格购买放置。","");render();}
+ else if(state.phase===2){state.selectedPiece=id;msg("已选择"+meta(id).name+"。","");render();}
+ else if(state.phase===3&&!state.gameOver&&id===state.currentTurn){state.selectedPiece=id;msg("已选择"+id+"，移动到相邻路或家。","");render();}
 }
 function startGame(){
- if(!playersReady()){setMessage("必须先放置 Y 和 D，并确保它们位于路或家上。","warn");render();return;}
- state.phase=3;
- state.currentTurn="Y";
- state.timeMinutes=0;
- state.timeCycles=0;
- state.history=[];
- state.gameOver=false;
- state.selectedPiece=null;
- setMessage("游戏开始，Y 先手。每次移动一格，时间增加 "+state.config.stepHours+" 小时。","good");
- render();
+ if(!playersReady()){msg("Y、D 必须各自位于路或家上。","warn");render();return;}
+ state.phase=3;state.currentTurn="Y";state.timeMinutes=state.config.startHour*40+state.config.startMinute;state.timeCycles=0;
+ state.history=[];state.gameOver=false;state.winner=null;state.endMessage="";state.selectedPiece=null;state.aimingCannonId=null;
+ msg("游戏开始，Y 先手。每小时为40分钟。","good");render();
 }
-function resetToSetup(){
- state.phase=1;
- state.selectedPiece=null;
- setMessage("","");
- render();
-}
-function renderSteps(){
- return '<div class="stepper">'+
-  '<div class="step '+(state.phase===1?"active":state.phase>1?"done":"")+'"><span class="step-number">1</span><strong>设置阶段</strong></div>'+
-  '<div class="step '+(state.phase===2?"active":state.phase>2?"done":"")+'"><span class="step-number">2</span><strong>摆棋阶段</strong></div>'+
-  '<div class="step '+(state.phase===3?"active":"")+'"><span class="step-number">3</span><strong>走棋阶段</strong></div></div>';
-}
+function reset(){state.phase=1;state.selectedPiece=null;state.aimingCannonId=null;msg("","");render();}
+function renderSteps(){return '<div class="stepper"><div class="step '+(state.phase===1?"active":state.phase>1?"done":"")+'"><span class="step-number">1</span><strong>设置阶段</strong></div><div class="step '+(state.phase===2?"active":state.phase>2?"done":"")+'"><span class="step-number">2</span><strong>摆棋阶段</strong></div><div class="step '+(state.phase===3?"active":"")+'"><span class="step-number">3</span><strong>走棋阶段</strong></div></div>';}
 function renderHeader(){
- let html='<header class="header"><div class="brand"><div class="brand-mark">路</div><div><h1>路墙源大战</h1><p>双人回合制棋盘 · 浏览器版</p></div></div><div class="version">WEB EDITION · V1.3</div></header>';
- html+=renderSteps();
- if(state.phase>1){
-  const time=state.phase===2?"00:00":fmtTime(state.timeMinutes);
-  const percent=state.phase===3?Math.min(100,state.timeMinutes/2160*100):0;
-  html+='<div class="scoreboard">'+
-   '<div class="score-card"><div class="score-side"><div class="player-chip">Y</div><div><div class="score-label">Y 方金币</div><div class="score-value">'+fmtNumber(state.config.coinsY)+'<span class="score-unit">金币</span></div></div></div><span class="score-unit">左上方</span></div>'+
-   '<div class="timer-card"><div class="timer-label">GAME TIME</div><div class="timer-value">'+time+'</div><div class="timer-sub">'+(state.phase===2?"摆棋完成后开始计时":("第 "+(state.timeCycles+1)+" 轮 · 每步 +"+state.config.stepHours+" 小时 · 36 小时循环"))+'</div><div class="progress-track"><div class="progress-fill" style="width:'+percent+'%"></div></div></div>'+
-   '<div class="score-card right"><div class="score-side"><div class="player-chip d">D</div><div><div class="score-label">D 方金币</div><div class="score-value">'+fmtNumber(state.config.coinsD)+'<span class="score-unit">金币</span></div></div></div><span class="score-unit">右上方</span></div>'+
-  '</div>';
- }
- return html;
+ let h='<header class="header"><div class="brand"><div class="brand-mark">路</div><div><h1>路墙源大战</h1><p>双人回合制棋盘 · 浏览器版</p></div></div><div class="version">WEB EDITION · V1.4</div></header>'+renderSteps();
+ if(state.phase>1){let pct=state.phase===3?state.timeMinutes/1440*100:0;
+ h+='<div class="scoreboard"><div class="score-card"><div class="score-side"><div class="player-chip y">Y</div><div><div class="score-label">Y 方金币</div><div class="score-value">'+fmt(state.config.coinsY)+'<span class="score-unit">金币</span></div></div></div><span class="score-unit">左上方</span></div><div class="timer-card"><div class="timer-label">GAME TIME</div><div class="timer-value">'+clock(state.timeMinutes)+'</div><div class="timer-sub">'+(state.phase===2?"初始时间":("第"+(state.timeCycles+1)+"轮 · 每小时40分钟 · 每步+"+state.config.stepHours+"小时"))+'</div><div class="progress-track"><div class="progress-fill" style="width:'+pct+'%"></div></div></div><div class="score-card right"><div class="score-side"><div class="player-chip d">D</div><div><div class="score-label">D 方金币</div><div class="score-value">'+fmt(state.config.coinsD)+'<span class="score-unit">金币</span></div></div></div><span class="score-unit">右上方</span></div></div>';
+ }return h;
 }
 function renderSetup(){
- const pieces=Object.keys(TYPES).map(k=>'<div class="legend-item"><span class="legend-icon">'+TYPES[k].icon+'</span><span><b>'+k+' '+TYPES[k].name+'</b></span></div>').join("");
- return '<main class="setup-layout">'+
- '<section class="panel panel-pad"><div class="eyebrow">PHASE 01 / SETUP</div><h2 class="section-heading">创建一场新对局</h2><p class="section-copy">先设置棋盘、双方金币和时间推进速度，再选择本局要使用的地形棋子。1～6 号地形棋子可无限复制，Y、D 各只有一枚。</p>'+
- '<div class="form-grid">'+
- '<div class="field"><label for="cols">棋盘长度（列数）</label><input id="cols" type="number" min="3" max="12" step="1" value="'+state.config.cols+'"><small>3–12 列</small></div>'+
- '<div class="field"><label for="rows">棋盘宽度（行数）</label><input id="rows" type="number" min="3" max="12" step="1" value="'+state.config.rows+'"><small>3–12 行</small></div>'+
- '<div class="field"><label for="coinsY">Y 的初始金币</label><input id="coinsY" type="number" min="0" max="1000000000" step="1" value="'+state.config.coinsY+'"><small>开局资源，仅显示，暂不自动增减</small></div>'+
- '<div class="field"><label for="coinsD">D 的初始金币</label><input id="coinsD" type="number" min="0" max="1000000000" step="1" value="'+state.config.coinsD+'"><small>开局资源，仅显示，暂不自动增减</small></div>'+
- '<div class="field"><label for="stepHours">时间速度（小时 / 每步）</label><input id="stepHours" type="number" min="0.25" max="36" step="0.25" value="'+state.config.stepHours+'"><small>支持 0.25 小时的倍数，例如 0.5 = 30 分钟</small></div>'+
- '<div class="field"><label for="pieceNumbers">选择地形棋子编号</label><input id="pieceNumbers" type="text" value="'+state.config.tiles.join(",")+'" placeholder="例如：1,2,4,6"><small>可多选；也可直接输入连续数字，例如 1246</small></div>'+
- '</div><div class="piece-legend">'+pieces+'</div>'+
- '<div class="error" id="setup-error" aria-live="polite"></div>'+
- '<div class="button-row"><button class="button primary" data-action="start-placement">确认设置，进入摆棋阶段 →</button></div></section>'+
- '<aside class="panel rule-card"><div><div class="eyebrow">HOW TO PLAY</div><h2 class="section-heading">三阶段规则</h2><div class="rule-list">'+
- '<div class="rule"><div class="rule-icon">⚙</div><div><strong>1. 设置阶段</strong><span>选择棋盘尺寸、Y/D 初始金币、每步增加的游戏时间，以及本局地形棋子。</span></div></div>'+
- '<div class="rule"><div class="rule-icon">♟</div><div><strong>2. 摆棋阶段</strong><span>1～6 号地形棋子可重复放置任意数量；Y、D 各一枚，只能放在路或家上。</span></div></div>'+
- '<div class="rule"><div class="rule-icon">↗</div><div><strong>3. 走棋阶段</strong><span>Y 先手，双方轮流行动。每次只能向上下左右移动一格，落点必须是路或家。</span></div></div>'+
- '<div class="rule"><div class="rule-icon">◷</div><div><strong>36 小时倒计时</strong><span>游戏从 00:00 开始，每走一步推进设定的小时数，到达 36:00 后结束。</span></div></div>'+
- '</div></div><div class="message">本版本先实现棋盘、摆棋、轮流移动、金币显示和游戏时间。金币收支、棋子特殊能力及胜负条件尚未定义，因此暂不自行添加。</div></aside></main>';
+ let legend=Object.keys(TYPES).map(k=>'<div class="legend-item"><span class="legend-icon">'+TYPES[k].icon+'</span><span><b>'+k+' '+TYPES[k].name+'</b></span></div>').join("");
+ return '<main class="setup-layout"><section class="panel panel-pad"><div class="eyebrow">PHASE 01 / SETUP</div><h2 class="section-heading">创建一场新对局</h2><p class="section-copy">设置棋盘、金币、时间速度和地形棋子。每小时为40分钟，36小时循环。</p><div class="form-grid">'+
+ '<div class="field"><label for="cols">棋盘长度（列数）</label><input id="cols" type="number" min="3" max="12" value="'+state.config.cols+'"></div><div class="field"><label for="rows">棋盘宽度（行数）</label><input id="rows" type="number" min="3" max="12" value="'+state.config.rows+'"></div>'+
+ '<div class="field"><label for="coinsY">Y 的初始金币</label><input id="coinsY" type="number" min="0" value="'+state.config.coinsY+'"></div><div class="field"><label for="coinsD">D 的初始金币</label><input id="coinsD" type="number" min="0" value="'+state.config.coinsD+'"></div>'+
+ '<div class="field"><label for="stepHours">时间速度（游戏小时 / 每步）</label><input id="stepHours" type="number" min="0.25" max="36" step="0.25" value="'+state.config.stepHours+'"><small>每游戏小时=40分钟</small></div><div class="field"><label for="pieceNumbers">选择地形棋子编号</label><input id="pieceNumbers" type="text" value="'+state.config.tiles.join(",")+'"><small>必须包含路1和家6</small></div>'+
+ '<div class="field"><label for="startHour">初始时间：小时（0–5）</label><input id="startHour" type="number" min="0" max="5" value="'+state.config.startHour+'"></div><div class="field"><label for="startMinute">初始时间：分钟（0–39）</label><input id="startMinute" type="number" min="0" max="39" value="'+state.config.startMinute+'"></div></div><div class="piece-legend">'+legend+'</div><div class="error" id="setup-error"></div><div class="button-row"><button class="button primary" data-action="start-placement">确认设置，进入摆棋阶段 →</button></div></section>'+
+ '<aside class="panel rule-card"><div><div class="eyebrow">HOW TO PLAY</div><h2 class="section-heading">三阶段规则</h2><div class="rule-list"><div class="rule"><div class="rule-icon">⚙</div><div><strong>1. 设置阶段</strong><span>棋盘、金币、每步时间和初始时钟。</span></div></div><div class="rule"><div class="rule-icon">♟</div><div><strong>2. 摆棋阶段</strong><span>Y蓝色、D红色，摆棋方决定地形棋子颜色。</span></div></div><div class="rule"><div class="rule-icon">↗</div><div><strong>3. 战斗阶段</strong><span>移动、购买、拆除、开炮均消耗一步。</span></div></div></div></div><div class="message">墙耐久300，家耐久500；其他棋子耐久0。炮弹每次造成100伤害。</div></aside></main>';
 }
-function renderCell(index){
- const tile=tileAt(index);
- const type=tile?TYPES[tile.type]:null;
- const players=["Y","D"].filter(p=>state.playerPositions[p]===index);
- const selectedBuy=state.phase===3&&state.selectedPiece&&state.selectedPiece.startsWith("buy-")&&!state.gameOver;
- const moveLegal=state.phase===3&&state.selectedPiece===state.currentTurn&&!state.gameOver&&neighbors(state.playerPositions[state.currentTurn]===null?-1:state.playerPositions[state.currentTurn]).includes(index)&&walkable(index);
- const placeLegal=selectedBuy&&surroundingCells(state.playerPositions[state.currentTurn]).includes(index)&&!tileAt(index);
- const isLegal=moveLegal||placeLegal;
- const classes=["cell",type?type.cls:"empty",isLegal?"legal":""].filter(Boolean).join(" ");
- let inner="";
- if(tile&&type){
-  inner+='<div class="cell-stamp" data-piece-id="'+tile.id+'"><span class="cell-icon">'+type.icon+'</span><span class="cell-name">'+type.name+'</span></div>';
- }else{
-  inner+='<span class="cell-empty-mark">＋</span>';
- }
- if(players.length){
-  inner+='<div class="tokens">'+players.map(p=>'<span class="player-token '+(p==="D"?"d ":"")+(state.phase===3&&p===state.currentTurn&&!state.gameOver?"active":"")+(state.phase===3&&p!==state.currentTurn?"inactive":"")+'" data-piece-id="'+p+'">'+p+'</span>').join("")+'</div>';
- }
- return '<button type="button" class="'+classes+'" data-cell="'+index+'" aria-label="'+cellName(index)+(type?" "+type.name:" 空格")+'">'+inner+'</button>';
+function renderCell(i){
+ let t=tileAt(i),type=t?TYPES[t.type]:null,players=["Y","D"].filter(p=>state.playerPositions[p]===i);
+ let side=state.phase===2?state.placementSide:state.currentTurn;
+ let legal=(state.selectedPiece==="demolish"&&state.playerPositions[side]!==null&&near(state.playerPositions[side],true).includes(i)&&!!t)||
+ (state.phase===3&&state.selectedPiece===state.currentTurn&&near(state.playerPositions[state.currentTurn],false).includes(i)&&walkable(i))||
+ (state.phase===3&&state.selectedPiece&&state.selectedPiece.startsWith("buy-")&&near(state.playerPositions[state.currentTurn],true).includes(i)&&!t);
+ let owner=t&&t.owner?" owner-"+t.owner.toLowerCase():"",inside="";
+ if(t){inside='<div class="cell-stamp'+owner+'" data-piece-id="'+t.id+'"><span class="cell-icon">'+type.icon+'</span><span class="cell-name">'+type.name+'</span>';
+  if(type.max>0&&t.durability<type.max){let pct=Math.max(0,t.durability/type.max*100);inside+='<span class="durability-wrap"><span class="durability-bar"><i style="width:'+pct+'%"></i></span><small>'+Math.max(0,t.durability)+'/'+type.max+'</small></span>';}
+  inside+='</div>';
+ }else inside='<span class="cell-empty-mark">＋</span>';
+ if(players.length)inside+='<div class="tokens">'+players.map(p=>'<span class="player-token '+p.toLowerCase()+(state.phase===3&&p===state.currentTurn?" active":"")+'" data-piece-id="'+p+'">'+p+'</span>').join("")+'</div>';
+ if(state.projectilePosition===i)inside+='<span class="projectile">✹</span>';
+ return '<button type="button" class="cell '+(type?type.cls:"empty")+owner+(legal?" legal":"")+'" data-cell="'+i+'">'+inside+'</button>';
 }
-function renderBoard(){
- const cells=[];
- for(let i=0;i<state.config.cols*state.config.rows;i++)cells.push(renderCell(i));
- return '<section class="panel board-panel"><div class="board-heading"><h2>棋盘</h2><span>'+state.config.cols+' 列 × '+state.config.rows+' 行 · '+(state.phase===2?"摆放地形与双方棋子":"每步移动一格")+'</span></div><div class="board-scroll"><div class="board" style="--cols:'+state.config.cols+'">'+cells.join("")+'</div></div><div class="board-note">'+(state.phase===2?"点击待摆棋子后再点击空格也可以完成摆放；拖动棋子可直接放置或调整位置。":"选择当前行动方的棋子，再拖到高亮的相邻路/家格；也可以先点棋子，再点目标格。")+'</div></section>';
-}
-function renderPieceCard(id){
- const meta=pieceMeta(id);
- const isPalette=id.startsWith("palette-");
- const placed=!isPalette&&positionOf(id)!==null&&positionOf(id)!==undefined;
- const selected=state.selectedPiece===id;
- const draggable=isPalette||!placed;
- const namePrefix=isPalette?id.slice(8)+" · ":"";
- const status=isPalette?"无限供应":(placed?"已放置 · 从棋盘拖动":"待摆放");
- return '<div class="piece-card '+meta.cls+(selected?" selected":"")+(placed?" placed":"")+'" '+(draggable?'data-piece-id="'+id+'"':"")+'>'+
- '<div class="piece-icon">'+meta.icon+'</div><div><div class="piece-name">'+namePrefix+meta.name+'</div><div class="piece-desc">'+meta.desc+'</div></div><span class="piece-status">'+status+'</span></div>';
+function renderBoard(){let a=[];for(let i=0;i<state.config.cols*state.config.rows;i++)a.push(renderCell(i));return '<section class="panel board-panel"><div class="board-heading"><h2>棋盘</h2><span>'+state.config.cols+' 列 × '+state.config.rows+' 行</span></div><div class="board-scroll"><div class="board" style="--cols:'+state.config.cols+'">'+a.join("")+'</div></div><div class="board-note">金色高亮为当前可操作格；摆棋阶段免费，第三阶段购买、拆除、移动、开炮都消耗一步。</div></section>';}
+function card(id){
+ let m=meta(id),palette=id.startsWith("palette-"),placed=!palette&&position(id)!==null,selected=state.selectedPiece===id;
+ return '<div class="piece-card '+m.cls+(selected?" selected":"")+(placed?" placed":"")+'" '+((palette||!placed)?'data-piece-id="'+id+'"':"")+'><div class="piece-icon">'+m.icon+'</div><div><div class="piece-name">'+(palette?id.slice(8)+" · ":"")+m.name+'</div><div class="piece-desc">'+(palette?"无限供应":m.name)+'</div></div><span class="piece-status">'+(palette?"无限供应":placed?"已放置":"待摆放")+'</span></div>';
 }
 function renderStage2(){
- const ids=state.config.tiles.map(n=>"palette-"+n).concat(["Y","D"]);
- const ready=playersReady();
- return '<main class="play-layout">'+
- '<aside class="panel side-panel"><div class="eyebrow">PHASE 02</div><h2 class="side-title">待摆棋子</h2><p class="side-copy">1～6 号地形棋子无限供应，摆放不花金币。Y、D 各只有一枚，必须放在路或家上。</p><div class="piece-list">'+ids.map(renderPieceCard).join("")+'</div>'+
- '<div class="button-row"><button class="button ghost" data-action="back-setup">返回设置</button></div></aside>'+
- renderBoard()+
- '<aside class="panel side-panel right-panel"><div class="eyebrow">PLACEMENT CHECK</div><h2 class="side-title">进入条件</h2><p class="side-copy">第二阶段不检查地形棋子数量，也不扣除金币。</p>'+
- '<div class="rule-box"><strong>只需满足</strong><ul><li>Y 已放置在路或家上</li><li>D 已放置在路或家上</li><li>地形棋子可以不放置或放置任意数量</li></ul></div>'+
- '<div class="message '+(state.messageKind||"")+'">'+(state.message||"放好 Y 和 D 即可开始。")+'</div>'+
- '<div class="button-row"><button class="button primary" data-action="start-game" '+(ready?"":"disabled")+'>进入第三阶段 →</button></div>'+
- '</aside></main>';
+ let ids=state.config.tiles.map(n=>"palette-"+n).concat(["Y","D"]),ready=playersReady();
+ return '<main class="play-layout"><aside class="panel side-panel"><div class="eyebrow">PHASE 02</div><h2 class="side-title">待摆棋子</h2><p class="side-copy">选择摆棋方。地形棋子无限供应且免费，Y、D 各一枚。</p><div class="button-row"><button class="button '+(state.placementSide==="Y"?"primary":"secondary")+'" data-action="side-y">Y 蓝方</button><button class="button '+(state.placementSide==="D"?"primary":"secondary")+'" data-action="side-d">D 红方</button></div><div class="piece-list">'+ids.map(card).join("")+'</div><div class="button-row"><button class="button '+(state.selectedPiece==="demolish"?"danger":"ghost")+'" data-action="demolish-mode">拆除周围棋子</button><button class="button ghost" data-action="back-setup">返回设置</button></div></aside>'+renderBoard()+
+ '<aside class="panel side-panel right-panel"><div class="eyebrow">PLACEMENT CHECK</div><h2 class="side-title">进入条件</h2><div class="rule-box"><strong>只需满足</strong><ul><li>Y、D 都已放在路或家上</li><li>地形棋子可不放或放任意数量</li><li>摆棋放置、拆除均免费</li></ul></div><div class="message '+state.messageKind+'">'+(state.message||"放好 Y 和 D 即可开始。")+'</div><div class="button-row"><button class="button primary" data-action="start-game" '+(ready?"":"disabled")+'>进入第三阶段 →</button></div></aside></main>';
 }
-function renderHistory(){
- if(!state.history.length)return '<div class="history-empty">还没有走棋记录。</div>';
- return '<div class="history">'+state.history.slice(0,12).map(h=>'<div class="history-item"><b class="'+(h.player==="D"?"d-text":"")+'">'+h.player+'</b><span>'+h.from+' → '+h.to+'</span><span style="margin-left:auto">第'+(h.cycle+1)+'轮 · '+h.time+'</span></div>').join("")+'</div>';
-}
+function history(){if(!state.history.length)return '<div class="history-empty">还没有行动记录。</div>';return '<div class="history">'+state.history.slice(0,12).map(h=>'<div class="history-item"><b>'+h.player+'</b><span>'+h.action+'</span><span style="margin-left:auto">第'+(h.cycle+1)+'轮 '+h.time+'</span></div>').join("")+'</div>';}
 function renderStage3(){
- const turn=state.currentTurn;
- const legal=state.playerPositions[turn]===null?[]:neighbors(state.playerPositions[turn]).filter(walkable);
- const buyCards=state.config.tiles.map(n=>{
-  const meta=TYPES[n],cost=PIECE_COSTS[n],affordable=playerCoins(turn)>=cost;
-  return '<div class="piece-card '+meta.cls+(state.selectedPiece==="buy-"+n?" selected":"")+'" data-piece-id="buy-'+n+'"><div class="piece-icon">'+meta.icon+'</div><div><div class="piece-name">'+meta.name+'</div><div class="piece-desc">购买放置 · '+cost+' 金币</div></div><span class="piece-status">'+(affordable?"可购买":"金币不足")+'</span></div>';
- }).join("");
- return '<main class="play-layout">'+
- '<aside class="panel side-panel"><div class="eyebrow">PHASE 03</div><h2 class="side-title">当前回合</h2>'+
- '<div class="turn-card '+(turn==="D"?"d-turn":"")+'"><div class="turn-kicker">NOW PLAYING</div><div class="turn-main">'+(state.gameOver?"本局结束":turn+" 方行动")+'</div><div class="turn-detail">'+(state.gameOver?"已达到 36:00":(turn==="Y"?"Y 先手 · 移动 Y 棋子":"D 后手 · 移动 D 棋子"))+'</div></div>'+
- '<p class="side-copy">选中当前回合的棋子移动，或选择下方地形棋子，在当前棋子周围八格内的空格购买放置。购买不消耗走棋回合。</p>'+
- '<h3 class="side-title" style="margin-top:14px">购买地形棋子</h3><div class="piece-list">'+buyCards+'</div>'+
- '<div class="rule-box"><strong>当前可走格</strong><div style="font-size:22px;font-weight:900;color:#f2d28d">'+(state.selectedPiece===turn?legal.length:"—")+'</div><span style="font-size:10px;color:var(--muted)">'+(state.selectedPiece===turn?"相邻路/家格数量":"先选择当前棋子")+'</span></div>'+
- '<div class="message '+(state.messageKind||"")+'">'+(state.message||"Y 先手。请选择 Y 棋子。")+'</div>'+
- '<div class="button-row"><button class="button ghost" data-action="cancel-selection">取消选择</button><button class="button danger" data-action="reset-game">重新设置</button></div></aside>'+
- renderBoard()+
- '<aside class="panel side-panel right-panel"><div class="eyebrow">MATCH STATUS</div><h2 class="side-title">对局信息</h2>'+
- '<div class="rule-box"><strong>时间推进</strong><div style="font-size:24px;font-weight:950;color:#ffdfa0">'+fmtTime(state.timeMinutes)+'</div><span style="font-size:11px;color:var(--muted)">已完成 '+state.timeCycles+' 轮 · 每步 +'+state.config.stepHours+' 小时 · 36 小时循环</span><div class="mini-progress" style="margin-top:10px"><span style="width:'+(state.timeMinutes/2160*100)+'%"></span></div></div>'+
- '<div class="rule-box"><strong>购买价格</strong><ul><li>路：100 金币</li><li>墙：100 金币</li><li>源：400 金币</li><li>炮：250 金币</li><li>灯：50 金币</li><li>家：600 金币</li></ul></div>'+
- '<div class="rule-box"><strong>走棋规则</strong><ul><li>Y、D 轮流行动，Y 先手</li><li>每次向上下左右走一格</li><li>只能落在路（1）或家（6）上</li><li>时间到 36:00 后循环回 00:00，继续游戏</li></ul></div>'+
- '<div style="margin-top:15px"><h3 class="side-title">最近走棋</h3>'+renderHistory()+'</div></aside></main>';
+ let p=state.currentTurn,buy=state.config.tiles.map(n=>'<div class="piece-card '+TYPES[n].cls+(state.selectedPiece==="buy-"+n?" selected":"")+'" data-piece-id="buy-'+n+'"><div class="piece-icon">'+TYPES[n].icon+'</div><div><div class="piece-name">'+TYPES[n].name+'</div><div class="piece-desc">购买放置 · '+COST[n]+'金币</div></div><span class="piece-status">'+(coins(p)>=COST[n]?"可购买":"金币不足")+'</span></div>').join("");
+ let guns=usableCannons(p).map(c=>'<button class="button secondary" data-action="use-cannon" data-cannon-id="'+c.id+'">使用炮 · '+cellName(c.position)+'</button>').join("");
+ let aim=state.aimingCannonId?'<div class="rule-box"><strong>选择炮击方向</strong><div class="direction-grid">'+DIRS.map(d=>'<button class="button secondary" data-direction="'+d[0]+'">'+d[1]+'</button>').join("")+'</div></div>':"";
+ return '<main class="play-layout"><aside class="panel side-panel"><div class="eyebrow">PHASE 03</div><h2 class="side-title">当前回合</h2><div class="turn-card '+(p==="D"?"d-turn":"")+'"><div class="turn-kicker">NOW PLAYING</div><div class="turn-main">'+p+' 方行动</div><div class="turn-detail">'+(p==="Y"?"蓝方":"红方")+'</div></div><h3 class="side-title">购买地形棋子</h3><div class="piece-list">'+buy+'</div><div class="button-row"><button class="button '+(state.selectedPiece==="demolish"?"danger":"ghost")+'" data-action="demolish-mode">拆除周围棋子（返还60%）</button></div><h3 class="side-title">已激活的炮</h3><div class="button-row">'+(guns||'<span class="piece-desc">无可用炮。炮需与源正交相邻，玩家在炮周围八格内。</span>')+'</div>'+aim+'<div class="message '+state.messageKind+'">'+(state.message||"Y 先手。")+'</div><div class="button-row"><button class="button ghost" data-action="cancel-selection">取消选择</button><button class="button danger" data-action="reset-game">重新设置</button></div></aside>'+renderBoard()+
+ '<aside class="panel side-panel right-panel"><div class="eyebrow">MATCH STATUS</div><h2 class="side-title">对局信息</h2><div class="rule-box"><strong>时间推进</strong><div style="font-size:24px;font-weight:950;color:#ffdfa0">'+clock(state.timeMinutes)+'</div><span style="font-size:11px;color:var(--muted)">已完成 '+state.timeCycles+' 轮 · 每小时40分钟</span><div class="mini-progress" style="margin-top:10px"><span style="width:'+(state.timeMinutes/1440*100)+'%"></span></div></div><div class="rule-box"><strong>棋子耐久 / 价格</strong><ul><li>路：0 / 100</li><li>墙：300 / 100</li><li>源：0 / 400</li><li>炮：0 / 250</li><li>灯：0 / 50</li><li>家：500 / 600</li></ul></div><div class="rule-box"><strong>炮击规则</strong><ul><li>炮与源上下左右相邻时激活</li><li>炮周围八格内的玩家可使用</li><li>炮弹八方向飞行，命中造成100伤害</li><li>摧毁敌方棋子返还原价20%</li><li>玩家所在格被击中则失败</li></ul></div><h3 class="side-title">最近行动</h3>'+history()+'</aside></main>';
 }
-function renderEnd(){
- if(!state.gameOver)return "";
- return '<div class="end-overlay"><div class="end-card"><div class="eyebrow">TIME LIMIT REACHED</div><h2>本局时间结束</h2><div class="end-clock">36:00</div><p>双方已经完成本局的时间上限。当前版本尚未设定胜负判定，因此本局以时间结束作为终点。</p><div class="button-row" style="justify-content:center"><button class="button primary" data-action="reset-game">重新设置对局</button></div></div></div>';
+function renderEnd(){if(!state.gameOver)return "";return '<div class="end-overlay"><div class="end-card"><div class="eyebrow">MATCH FINISHED</div><h2>'+state.winner+' 方获胜</h2><div class="end-clock">VICTORY</div><p>'+state.endMessage+'</p><div class="button-row" style="justify-content:center"><button class="button primary" data-action="reset-game">重新设置对局</button></div></div></div>';}
+function render(){let h='<div class="app-shell">'+renderHeader();if(state.phase===1)h+=renderSetup();if(state.phase===2)h+=renderStage2();if(state.phase===3)h+=renderStage3();h+='<div class="footer-note">路墙源大战 · V1.4 · 本地浏览器运行</div></div>'+renderEnd();root.innerHTML=h;}
+function action(a,t){
+ if(a==="start-placement"){startPlacement();return;}if(a==="back-setup"||a==="reset-game"){reset();return;}if(a==="start-game"){startGame();return;}
+ if(a==="cancel-selection"){state.selectedPiece=null;state.aimingCannonId=null;msg("已取消选择。","");render();return;}
+ if(a==="side-y"||a==="side-d"){state.placementSide=a==="side-y"?"Y":"D";state.selectedPiece=null;msg("当前摆棋方："+state.placementSide,"");render();return;}
+ if(a==="demolish-mode"){state.selectedPiece=state.selectedPiece==="demolish"?null:"demolish";msg(state.selectedPiece?"选择周围八格内要拆除的棋子。":"已退出拆除模式。","");render();return;}
+ if(a==="use-cannon"){chooseCannon(t.dataset.cannonId);return;}
 }
-function render(){
- let html='<div class="app-shell">'+renderHeader();
- if(state.phase===1)html+=renderSetup();
- if(state.phase===2)html+=renderStage2();
- if(state.phase===3)html+=renderStage3();
- html+='<div class="footer-note">路墙源大战 · 本地浏览器运行 · 当前版本不上传游戏数据</div></div>';
- html+=renderEnd();
- root.innerHTML=html;
-}
-function handleAction(action){
- if(action==="start-placement"){startPlacement();return;}
- if(action==="back-setup"){resetToSetup();return;}
- if(action==="start-game"){startGame();return;}
- if(action==="reset-game"){resetToSetup();return;}
- if(action==="cancel-selection"){state.selectedPiece=null;setMessage("已取消选择。","");render();return;}
-}
-root.addEventListener("click",function(e){
- const action=e.target.closest("[data-action]");
- if(action){handleAction(action.dataset.action);return;}
- if(e.target.closest("[data-piece-id]"))return;
- const cell=e.target.closest("[data-cell]");
- if(cell)handleCellClick(Number(cell.dataset.cell));
+root.addEventListener("click",e=>{
+ let a=e.target.closest("[data-action]");if(a){action(a.dataset.action,a);return;}
+ let d=e.target.closest("[data-direction]");if(d&&state.aimingCannonId){fireCannon(state.aimingCannonId,d.dataset.direction);return;}
+ let cell=e.target.closest("[data-cell]");
+ if(cell&&(state.selectedPiece==="demolish"||(state.selectedPiece&&state.selectedPiece.startsWith("buy-")))){handleCell(+cell.dataset.cell);return;}
+ if(e.target.closest("[data-piece-id]"))return;if(cell)handleCell(+cell.dataset.cell);
 });
-root.addEventListener("pointerdown",function(e){
- const piece=e.target.closest("[data-piece-id]");
- if(!piece)return;
- const id=piece.dataset.pieceId;
- if(state.phase===3&&(state.gameOver||(!id.startsWith("buy-")&&id!==state.currentTurn)))return;
- if(state.phase!==2&&state.phase!==3)return;
- dragState={id:id,x:e.clientX,y:e.clientY,moved:false,pointerId:e.pointerId};
+root.addEventListener("pointerdown",e=>{
+ let el=e.target.closest("[data-piece-id]");if(!el)return;let id=el.dataset.pieceId;
+ if(state.phase===3&&(state.gameOver||state.actionLocked||(!id.startsWith("buy-")&&id!==state.currentTurn)))return;
+ if(state.phase!==2&&state.phase!==3)return;drag={id,x:e.clientX,y:e.clientY,moved:false};
 });
-document.addEventListener("pointermove",function(e){
- if(!dragState)return;
- if(Math.hypot(e.clientX-dragState.x,e.clientY-dragState.y)>7)dragState.moved=true;
- if(dragState.moved){
-  if(!ghost){ghost=document.createElement("div");ghost.className="drag-ghost";document.body.appendChild(ghost);}
-  ghost.textContent=pieceMeta(dragState.id).icon+"  "+pieceMeta(dragState.id).name;
-  ghost.style.left=e.clientX+"px";ghost.style.top=e.clientY+"px";
- }
+document.addEventListener("pointermove",e=>{
+ if(!drag)return;if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>7)drag.moved=true;
+ if(drag.moved){if(!ghost){ghost=document.createElement("div");ghost.className="drag-ghost";document.body.appendChild(ghost);}ghost.textContent=meta(drag.id).icon+" "+meta(drag.id).name;ghost.style.left=e.clientX+"px";ghost.style.top=e.clientY+"px";}
 });
-document.addEventListener("pointerup",function(e){
- if(!dragState)return;
- const drag=dragState;
- dragState=null;
- if(ghost){ghost.remove();ghost=null;}
- if(drag.moved){
-  const target=document.elementFromPoint(e.clientX,e.clientY);
-  const cell=target&&target.closest?target.closest("[data-cell]"):null;
-  const tray=target&&target.closest?target.closest(".piece-list"):null;
-  if(state.phase===2&&cell)placePiece(drag.id,Number(cell.dataset.cell));
-  else if(state.phase===3&&cell&&drag.id.startsWith("buy-"))placePurchasedPiece(state.currentTurn,Number(drag.id.slice(4)),Number(cell.dataset.cell));
-  else if(state.phase===3&&cell)movePlayer(drag.id,Number(cell.dataset.cell));
-  else if(state.phase===2&&tray)unplacePiece(drag.id);
- }else{
-  selectPiece(drag.id);
- }
+document.addEventListener("pointerup",e=>{
+ if(!drag)return;let d=drag;drag=null;if(ghost){ghost.remove();ghost=null;}
+ if(d.moved){let target=document.elementFromPoint(e.clientX,e.clientY),cell=target&&target.closest?target.closest("[data-cell]"):null,tray=target&&target.closest?target.closest(".piece-list"):null;
+  if(state.phase===2&&cell)placePiece(d.id,+cell.dataset.cell);
+  else if(state.phase===3&&cell&&d.id.startsWith("buy-"))buyPiece(state.currentTurn,+d.id.slice(4),+cell.dataset.cell);
+  else if(state.phase===3&&cell&&d.id===state.currentTurn)movePlayer(d.id,+cell.dataset.cell);
+  else if(state.phase===2&&tray)unplacePiece(d.id);
+ }else selectPiece(d.id);
 });
-document.addEventListener("pointercancel",function(){
- dragState=null;
- if(ghost){ghost.remove();ghost=null;}
-});
+document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
 </script>
