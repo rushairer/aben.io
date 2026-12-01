@@ -157,6 +157,7 @@ button{cursor:pointer}
 <div id="app"></div>
 <script>
 
+
 (function(){
 "use strict";
 const TYPES={1:{name:"路",icon:"🛣️",cls:"road",max:0},2:{name:"墙",icon:"🧱",cls:"wall",max:300},3:{name:"源",icon:"🔋",cls:"source",max:0},4:{name:"炮",icon:"🎯",cls:"cannon",max:0},5:{name:"灯",icon:"💡",cls:"lamp",max:0},6:{name:"家",icon:"🏠",cls:"home",max:500}};
@@ -196,9 +197,9 @@ function startPlacement(){
   if(!Number.isInteger(cols)||cols<3||cols>12)throw Error("棋盘长度须为 3–12。");
   if(!Number.isInteger(rows)||rows<3||rows>12)throw Error("棋盘宽度须为 3–12。");
   if(!Number.isFinite(coinsY)||coinsY<0||!Number.isFinite(coinsD)||coinsD<0)throw Error("初始金币不能小于 0。");
-  if(!Number.isFinite(stepHours)||stepHours<=0||stepHours>36)throw Error("时间速度须大于 0 且不超过 36。");
-  if(!Number.isInteger(startHour)||startHour<0||startHour>5)throw Error("初始小时须为 0–5。");
-  if(!Number.isInteger(startMinute)||startMinute<0||startMinute>35)throw Error("初始分钟须为 0–35。");
+  if(!Number.isFinite(stepHours)||stepHours<0||stepHours>36)throw Error("时间速度须为 0–36。");
+  if(!Number.isInteger(startHour)||startHour<0||startHour>35)throw Error("初始小时须为 0–35。");
+  if(!Number.isInteger(startMinute)||startMinute<0||startMinute>39)throw Error("初始分钟须为 0–39。");
   state.config={cols,rows,coinsY,coinsD,stepHours,startHour,startMinute,tiles};
   state.terrainPieces=[];state.nextTerrainId=1;state.playerPositions={Y:null,D:null};state.placementSide="Y";
   state.timeMinutes=startHour*40+startMinute;state.timeCycles=0;state.history=[];state.currentTurn="Y";
@@ -328,8 +329,8 @@ function renderSetup(){
  return '<main class="setup-layout"><section class="panel panel-pad"><div class="eyebrow">PHASE 01 / SETUP</div><h2 class="section-heading">创建一场新对局</h2><p class="section-copy">设置棋盘、金币、时间速度和地形棋子。每小时为40分钟，36小时循环。</p><div class="form-grid">'+
  '<div class="field"><label for="cols">棋盘长度（列数）</label><input id="cols" type="number" min="3" max="12" value="'+state.config.cols+'"></div><div class="field"><label for="rows">棋盘宽度（行数）</label><input id="rows" type="number" min="3" max="12" value="'+state.config.rows+'"></div>'+
  '<div class="field"><label for="coinsY">Y 的初始金币</label><input id="coinsY" type="number" min="0" value="'+state.config.coinsY+'"></div><div class="field"><label for="coinsD">D 的初始金币</label><input id="coinsD" type="number" min="0" value="'+state.config.coinsD+'"></div>'+
- '<div class="field"><label for="stepHours">时间速度（游戏小时 / 每步）</label><input id="stepHours" type="number" min="0.25" max="36" step="0.25" value="'+state.config.stepHours+'"><small>每游戏小时=40分钟</small></div><div class="field"><label for="pieceNumbers">选择地形棋子编号</label><input id="pieceNumbers" type="text" value="'+state.config.tiles.join(",")+'"><small>必须包含路1和家6</small></div>'+
- '<div class="field"><label for="startHour">初始时间：小时（0–5）</label><input id="startHour" type="number" min="0" max="5" value="'+state.config.startHour+'"></div><div class="field"><label for="startMinute">初始时间：分钟（0–35）</label><input id="startMinute" type="number" min="0" max="35" value="'+state.config.startMinute+'"></div></div><div class="piece-legend">'+legend+'</div><div class="error" id="setup-error"></div><div class="button-row"><button class="button primary" data-action="start-placement">确认设置，进入摆棋阶段 →</button></div></section>'+
+ '<div class="field"><label for="stepHours">时间速度（游戏小时 / 每步）</label><input id="stepHours" type="number" min="0" max="36" step="0.25" value="'+state.config.stepHours+'"><small>每游戏小时=40分钟</small></div><div class="field"><label for="pieceNumbers">选择地形棋子编号</label><input id="pieceNumbers" type="text" value="'+state.config.tiles.join(",")+'"><small>必须包含路1和家6</small></div>'+
+ '<div class="field"><label for="startHour">初始时间：小时（0–35）</label><input id="startHour" type="number" min="0" max="35" value="'+state.config.startHour+'"></div><div class="field"><label for="startMinute">初始时间：分钟（0–39）</label><input id="startMinute" type="number" min="0" max="39" value="'+state.config.startMinute+'"></div></div><div class="piece-legend">'+legend+'</div><div class="error" id="setup-error"></div><div class="button-row"><button class="button primary" data-action="start-placement">确认设置，进入摆棋阶段 →</button></div></section>'+
  '<aside class="panel rule-card"><div><div class="eyebrow">HOW TO PLAY</div><h2 class="section-heading">三阶段规则</h2><div class="rule-list"><div class="rule"><div class="rule-icon">⚙</div><div><strong>1. 设置阶段</strong><span>棋盘、金币、每步时间和初始时钟。</span></div></div><div class="rule"><div class="rule-icon">♟</div><div><strong>2. 摆棋阶段</strong><span>Y 蓝色、D 红色；第二阶段地形棋子为公共棋子，不区分阵营。</span></div></div><div class="rule"><div class="rule-icon">↗</div><div><strong>3. 战斗阶段</strong><span>移动、购买、拆除、开炮均消耗一步。</span></div></div></div></div><div class="message">墙耐久300，家耐久500；其他棋子耐久0。炮弹每次造成100伤害。</div></aside></main>';
 }
 function renderCell(i){
@@ -402,6 +403,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 </script>
 </body>
