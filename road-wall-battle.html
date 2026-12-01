@@ -155,11 +155,15 @@ button{cursor:pointer}
 .cell.lit{box-shadow:inset 0 0 0 1px #f8d879,0 0 13px #f2c85a55;background-image:radial-gradient(circle at 50% 45%,#ffe9a44a,transparent 78%)}
 .cell.lamp-lit{box-shadow:inset 0 0 0 2px #ffe28a,0 0 22px #f7cf5c99;background-color:#66552b}
 .cell.lamp-lit .cell-icon{filter:drop-shadow(0 0 8px #ffdf75)}
+
+.board-actions{display:flex;flex-wrap:wrap;gap:9px;align-items:center;padding:10px 12px;margin-bottom:12px;border-bottom:1px solid #34495a}
+.board-actions .button{min-width:145px}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <script>
+
 
 
 
@@ -357,7 +361,7 @@ function startGame(){
  state.history=[];state.gameOver=false;state.winner=null;state.endMessage="";state.selectedPiece=null;state.aimingCannonId=null;state.cannonOrders={};
  msg("游戏开始，Y 先手。每小时为40分钟。","good");render();
 }
-function reset(){state.phase=1;state.selectedPiece=null;state.aimingCannonId=null;msg("","");render();}
+function reset(){state.phase=1;state.selectedPiece=null;state.aimingCannonId=null;state.cannonOrders={};state.projectilePositions=[];state.actionLocked=false;state.gameOver=false;state.winner=null;state.endMessage="";state.history=[];state.playerPositions={Y:null,D:null};state.terrainPieces=[];state.nextTerrainId=1;state.currentTurn="Y";msg("","");render();}
 function renderSteps(){return '<div class="stepper"><div class="step '+(state.phase===1?"active":state.phase>1?"done":"")+'"><span class="step-number">1</span><strong>设置阶段</strong></div><div class="step '+(state.phase===2?"active":state.phase>2?"done":"")+'"><span class="step-number">2</span><strong>摆棋阶段</strong></div><div class="step '+(state.phase===3?"active":"")+'"><span class="step-number">3</span><strong>走棋阶段</strong></div></div>';}
 function renderHeader(){
  let h='<header class="header"><div class="brand"><div class="brand-mark">路</div><div><h1>路墙源大战</h1><p>双人回合制棋盘 · 浏览器版</p></div></div><div class="version">WEB EDITION · V1.4</div></header>'+renderSteps();
@@ -389,7 +393,7 @@ function renderCell(i){
  if(state.projectilePositions.includes(i))inside+='<span class="projectile">✹</span>';
  return '<button type="button" class="cell '+(type?type.cls:"empty")+owner+(lit?" lit":"")+(type&&type.cls==="lamp"&&isNightTime()?" lamp-lit":"")+(legal?" legal":"")+'" data-cell="'+i+'">'+inside+'</button>';
 }
-function renderBoard(){let a=[];for(let i=0;i<state.config.cols*state.config.rows;i++)a.push(renderCell(i));return '<section class="panel board-panel"><div class="board-heading"><h2>棋盘</h2><span>'+state.config.cols+' 列 × '+state.config.rows+' 行</span></div><div class="board-scroll"><div class="board" style="--cols:'+state.config.cols+'">'+a.join("")+'</div></div><div class="board-note">金色高亮为当前可操作格；摆棋阶段免费，第三阶段购买、拆除、移动、开炮都消耗一步。</div></section>';}
+function renderBoard(){let a=[];for(let i=0;i<state.config.cols*state.config.rows;i++)a.push(renderCell(i));let ready=usableCannons(state.currentTurn).filter(c=>state.cannonOrders[c.id]).length;let toolbar=state.phase===3?'<div class="board-actions"><button class="button '+(state.selectedPiece==="demolish"?"danger":"secondary")+'" data-action="demolish-mode">拆除周围棋子（返还60%）</button>'+(usableCannons(state.currentTurn).length?'<button class="button primary" data-action="fire-salvo" '+(ready?"":"disabled")+'">发射已选炮弹（'+ready+' 门）</button>':'')+'</div>':"";return '<section class="panel board-panel">'+toolbar+'<div class="board-heading"><h2>棋盘</h2><span>'+state.config.cols+' 列 × '+state.config.rows+' 行</span></div><div class="board-scroll"><div class="board" style="--cols:'+state.config.cols+'">'+a.join("")+'</div></div><div class="board-note">金色高亮为当前可操作格；摆棋阶段免费，第三阶段购买、拆除、移动、开炮都消耗一步。</div></section>';}
 function card(id){
  let m=meta(id),palette=id.startsWith("palette-"),placed=!palette&&position(id)!==null,selected=state.selectedPiece===id;
  return '<div class="piece-card '+m.cls+(selected?" selected":"")+(placed?" placed":"")+'" '+((palette||!placed)?'data-piece-id="'+id+'"':"")+'><div class="piece-icon">'+m.icon+'</div><div><div class="piece-name">'+(palette?id.slice(8)+" · ":"")+m.name+'</div><div class="piece-desc">'+(palette?"无限供应":m.name)+'</div></div><span class="piece-status">'+(palette?"无限供应":placed?"已放置":"待摆放")+'</span></div>';
@@ -407,8 +411,8 @@ function renderStage3(){
   return '<div class="rule-box cannon-order"><strong>炮 · '+cellName(c.position)+'</strong><div class="direction-grid">'+DIRS.map(d=>'<button class="button '+(selected===d[0]?'primary':'secondary')+'" data-cannon-direction="'+c.id+'" data-direction="'+d[0]+'">'+d[1]+'</button>').join("")+'</div><span class="piece-desc">'+(selected?"已选择方向："+DIRS.find(d=>d[0]===selected)[1]:"请选择这门炮的方向")+'</span></div>';
  }).join("");
  let readyCannons=usableCannons(p).filter(c=>state.cannonOrders[c.id]).length;
- let aim=usableCannons(p).length?'<div class="button-row"><button class="button primary" data-action="fire-salvo" '+(readyCannons?'':'disabled')+'>发射已选炮弹（'+readyCannons+' 门）</button><button class="button ghost" data-action="clear-cannon-orders">清空方向</button></div>':"";
- return '<main class="play-layout"><aside class="panel side-panel"><div class="eyebrow">PHASE 03</div><h2 class="side-title">当前回合</h2><div class="turn-card '+(p==="D"?"d-turn":"")+'"><div class="turn-kicker">NOW PLAYING</div><div class="turn-main">'+p+' 方行动</div><div class="turn-detail">'+(p==="Y"?"蓝方":"红方")+'</div></div><h3 class="side-title">购买地形棋子</h3><div class="piece-list">'+buy+'</div><div class="button-row"><button class="button '+(state.selectedPiece==="demolish"?"danger":"ghost")+'" data-action="demolish-mode">拆除周围棋子（返还60%）</button></div><h3 class="side-title">已激活的炮（独立选择方向）</h3>'+(guns||'<span class="piece-desc">无可用炮。炮需与源正交相邻，玩家在炮周围八格内。</span>')+aim+'<div class="message '+state.messageKind+'">'+(state.message||"Y 先手。")+'</div><div class="button-row"><button class="button ghost" data-action="cancel-selection">取消选择</button><button class="button danger" data-action="reset-game">重新设置</button></div></aside>'+renderBoard()+
+ let aim=usableCannons(p).length?'<div class="button-row"><button class="button ghost" data-action="clear-cannon-orders">清空方向</button></div>':"";
+ return '<main class="play-layout"><aside class="panel side-panel"><div class="eyebrow">PHASE 03</div><h2 class="side-title">当前回合</h2><div class="turn-card '+(p==="D"?"d-turn":"")+'"><div class="turn-kicker">NOW PLAYING</div><div class="turn-main">'+p+' 方行动</div><div class="turn-detail">'+(p==="Y"?"蓝方":"红方")+'</div></div><h3 class="side-title">购买地形棋子</h3><div class="piece-list">'+buy+'</div><h3 class="side-title">已激活的炮（独立选择方向）</h3>'+(guns||'<span class="piece-desc">无可用炮。炮需与源正交相邻，玩家在炮周围八格内。</span>')+aim+'<div class="message '+state.messageKind+'">'+(state.message||"Y 先手。")+'</div><div class="button-row"><button class="button ghost" data-action="cancel-selection">取消选择</button><button class="button danger" data-action="reset-game">重新设置</button></div></aside>'+renderBoard()+
  '<aside class="panel side-panel right-panel"><div class="eyebrow">MATCH STATUS</div><h2 class="side-title">对局信息</h2><div class="rule-box"><strong>时间推进</strong><div style="font-size:24px;font-weight:950;color:#ffdfa0">'+clock(state.timeMinutes)+'</div><span style="font-size:11px;color:var(--muted)">已完成 '+state.timeCycles+' 轮 · 每小时40分钟</span><div class="mini-progress" style="margin-top:10px"><span style="width:'+(state.timeMinutes/1440*100)+'%"></span></div></div><div class="rule-box"><strong>棋子耐久 / 价格</strong><ul><li>路：0 / 100</li><li>墙：300 / 100</li><li>源：0 / 400</li><li>炮：0 / 250</li><li>灯：0 / 50</li><li>家：500 / 600</li></ul></div><div class="rule-box"><strong>炮击规则</strong><ul><li>炮与源上下左右相邻时激活</li><li>炮周围八格内的玩家可使用</li><li>炮弹八方向飞行，命中造成100伤害</li><li>摧毁敌方棋子返还原价20%</li><li>玩家所在格被击中则失败</li></ul></div><h3 class="side-title">最近行动</h3>'+history()+'</aside></main>';
 }
 function renderEnd(){if(!state.gameOver)return "";return '<div class="end-overlay"><div class="end-card"><div class="eyebrow">MATCH FINISHED</div><h2>'+state.winner+' 方获胜</h2><div class="end-clock">VICTORY</div><p>'+state.endMessage+'</p><div class="button-row" style="justify-content:center"><button class="button primary" data-action="reset-game">重新设置对局</button></div></div></div>';}
@@ -449,6 +453,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
