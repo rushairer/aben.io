@@ -64,12 +64,14 @@ function originalLetterCode(ch){
   return null;
 }
 function transformLetterCode(code,scheme){
-  if(scheme==='B')return code<=30?30-code:60-code;
+  if(scheme==='B')return code<=30?30-code:60-(code-30);
   return code;
 }
 function inverseLetterCode(code,scheme){
-  if(scheme==='B')return 30-code;
-  return code;
+  if(scheme!=='B')return code;
+  if(code>=0&&code<=29)return 30-code;
+  if(code>29&&code<=60)return 60-code+30;
+  return null;
 }
 function transformTone(tone,scheme){return scheme==='A'?tone:4-tone;}
 function encryptWithScheme(text,scheme){
@@ -97,7 +99,7 @@ function encryptA(text){return encryptWithScheme(text,'A');}
 function encryptB(text){return encryptWithScheme(text,'B');}
 
 const VALID_PINYIN=new Set((
-'a ai an ang ao '+
+'a e ê ei en eng ng m n hm hng ai an ang ao '+
 'ba bai ban bang bao bei ben beng bi bian biao bie bin bing bo bu '+
 'pa pai pan pang pao pei pen peng pi pian piao pie pin ping po pou pu '+
 'ma mai man mang mao me mei men meng mi mian miao mie min ming miu mo mou mu '+
@@ -153,8 +155,10 @@ function decodeBracketContent(raw,scheme){
     if(parts.length!==2||! /^\d+(?:x\d+)*$/.test(parts[0])||! /^[0-4]$/.test(parts[1]))return{ok:false};
     const transformed=parts[0].split('x').map(Number);
     if(transformed.some(code=>!Number.isSafeInteger(code)))return{ok:false};
+    if(scheme==='B'&&transformed.some(code=>code<0||code>29))return{ok:false};
+    if(scheme==='A'&&transformed.some(code=>code<1||code>30))return{ok:false};
     const codes=transformed.map(code=>inverseLetterCode(code,scheme));
-    if(codes.some(code=>code<1||code>30))return{ok:false};
+    if(codes.some(code=>!Number.isInteger(code)||code<1||code>30))return{ok:false};
     const syllable=codes.map(decodePinyinCode);
     if(syllable.some(part=>part===null))return{ok:false};
     const plain=syllable.join('');
@@ -167,9 +171,14 @@ function decodeBracketContent(raw,scheme){
   if(/^\d+$/.test(raw)){
     const transformed=Number(raw);
     if(!Number.isSafeInteger(transformed))return{ok:false};
+    if(scheme==='B'&&transformed>29){
+      const upperCode=inverseLetterCode(transformed,scheme);
+      if(!Number.isInteger(upperCode)||upperCode<31||upperCode>60)return{ok:false};
+      const upper=decodeLetterCode(upperCode);
+      return upper===null?{ok:false}:{ok:true,type:'letter',value:upper};
+    }
     const code=inverseLetterCode(transformed,scheme);
-    if(code<1||code>60)return{ok:false};
-    if(scheme==='B'&&code>30)return{ok:true,type:'letter',value:decodeLetterCode(code-30),lossyCase:true};
+    if(!Number.isInteger(code)||code<1||code>60)return{ok:false};
     const letter=decodeLetterCode(code);
     if(letter===null)return{ok:false};
     return{ok:true,type:'letter',value:letter};
