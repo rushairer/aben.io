@@ -215,7 +215,7 @@ function parsePieceNumbers(raw){
  const value=String(raw||"").trim().replace(/[，、；;]/g,",");
  if(!value)throw new Error("请至少输入路和家对应的编号。");
  let parts;
- if(/[,\s]/.test(value))parts=value.split(/[,\s]+/).filter(Boolean);
+ if(/[,\\s]/.test(value))parts=value.split(/[,\\s]+/).filter(Boolean);
  else parts=Array.from(value);
  const nums=parts.map(x=>Number(x));
  if(nums.some(n=>!Number.isInteger(n)||n<1||n>6))throw new Error("棋子编号只能是 1 到 6，例如：1,2,4,6。");
