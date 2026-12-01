@@ -205,31 +205,41 @@ function decryptWithScheme(text,scheme){
 }
 function decryptA(text){return decryptWithScheme(text,'A');}
 function decryptB(text){return decryptWithScheme(text,'B');}
-const HAN_IDEOGRAPH_RE=/\p{Unified_Ideograph}/u;
-const HAN_SCRIPT_RE=/\p{Script=Han}/u;
+const HAN_IDEOGRAPH_RE=(()=>{try{return new RegExp('\\p{Unified_Ideograph}','u');}catch(e){return null;}})();
+const HAN_SCRIPT_RE=(()=>{try{return new RegExp('\\p{Script=Han}','u');}catch(e){return null;}})();
 const HAN_UNIFIED_RANGES=[
-  [0x3400,0x4DBF], [0x4E00,0x9FFF],
-  [0x20000,0x2A6DF], [0x2A700,0x2B73F],
-  [0x2B740,0x2B81F], [0x2B820,0x2CEAF],
-  [0x2CEB0,0x2EBEF], [0x2EBF0,0x2EE5F],
-  [0x30000,0x3134F], [0x31350,0x323AF],
-  [0x323B0,0x3347F]
+  [0x3400,0x4DBF],       // Extension A
+  [0x4E00,0x9FFF],       // Basic CJK
+  [0x20000,0x2A6DF],     // Extension B
+  [0x2A700,0x2B73F],     // Extension C
+  [0x2B740,0x2B81F],     // Extension D
+  [0x2B820,0x2CEAF],     // Extension E
+  [0x2CEB0,0x2EBEF],     // Extension F
+  [0x2EBF0,0x2EE5F],     // Extension I
+  [0x30000,0x3134F],     // Extension G
+  [0x31350,0x323AF],     // Extension H
+  [0x323B0,0x3347F]      // Extension J
 ];
 const HAN_COMPATIBILITY_RANGES=[[0xF900,0xFAFF],[0x2F800,0x2FA1F]];
 function buildAllHanCharacters(){
   const chars=[];
-  for(const [start,end] of HAN_UNIFIED_RANGES){
-    for(let cp=start;cp<=end;cp++){
-      const ch=String.fromCodePoint(cp);
-      if(HAN_IDEOGRAPH_RE.test(ch))chars.push(ch);
+  const seen=new Set();
+  const addRange=(ranges,validator)=>{
+    for(const [start,end] of ranges){
+      for(let cp=start;cp<=end;cp++){
+        const ch=String.fromCodePoint(cp);
+        if((!validator||validator.test(ch))&&!seen.has(ch)){
+          seen.add(ch);
+          chars.push(ch);
+        }
+      }
     }
-  }
-  for(const [start,end] of HAN_COMPATIBILITY_RANGES){
-    for(let cp=start;cp<=end;cp++){
-      const ch=String.fromCodePoint(cp);
-      if(HAN_SCRIPT_RE.test(ch))chars.push(ch);
-    }
-  }
+  };
+  // Modern browsers use Unicode's assigned Han ideograph property.
+  // Fallback browsers include the full standardized blocks so the pool
+  // does not silently collapse to the old short hard-coded character list.
+  addRange(HAN_UNIFIED_RANGES,HAN_IDEOGRAPH_RE);
+  addRange(HAN_COMPATIBILITY_RANGES,HAN_SCRIPT_RE);
   return chars;
 }
 const NON_HAN_RANDOM_CHARS=Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()-_=+{};:,.?~');
