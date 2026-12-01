@@ -205,7 +205,35 @@ function decryptWithScheme(text,scheme){
 }
 function decryptA(text){return decryptWithScheme(text,'A');}
 function decryptB(text){return decryptWithScheme(text,'B');}
-const C_RANDOM_CHARS=Array.from('天地玄黄宇宙洪荒日月山河星辰风雨雷电云雾雪霜春夏秋冬花草树木江海湖川山石金木水火土人天地玄夜光明暗影梦心爱和平安静风云雨雪霜露虹霞龙凤猫狗鸟鱼虫ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()-_=+{};:,.?~');
+const HAN_IDEOGRAPH_RE=/\p{Unified_Ideograph}/u;
+const HAN_SCRIPT_RE=/\p{Script=Han}/u;
+const HAN_UNIFIED_RANGES=[
+  [0x3400,0x4DBF], [0x4E00,0x9FFF],
+  [0x20000,0x2A6DF], [0x2A700,0x2B73F],
+  [0x2B740,0x2B81F], [0x2B820,0x2CEAF],
+  [0x2CEB0,0x2EBEF], [0x2EBF0,0x2EE5F],
+  [0x30000,0x3134F], [0x31350,0x323AF],
+  [0x323B0,0x3347F]
+];
+const HAN_COMPATIBILITY_RANGES=[[0xF900,0xFAFF],[0x2F800,0x2FA1F]];
+function buildAllHanCharacters(){
+  const chars=[];
+  for(const [start,end] of HAN_UNIFIED_RANGES){
+    for(let cp=start;cp<=end;cp++){
+      const ch=String.fromCodePoint(cp);
+      if(HAN_IDEOGRAPH_RE.test(ch))chars.push(ch);
+    }
+  }
+  for(const [start,end] of HAN_COMPATIBILITY_RANGES){
+    for(let cp=start;cp<=end;cp++){
+      const ch=String.fromCodePoint(cp);
+      if(HAN_SCRIPT_RE.test(ch))chars.push(ch);
+    }
+  }
+  return chars;
+}
+const NON_HAN_RANDOM_CHARS=Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()-_=+{};:,.?~');
+const C_RANDOM_CHARS=Array.from(new Set([...buildAllHanCharacters(),...NON_HAN_RANDOM_CHARS]));
 function cRandomInt(max){if(!Number.isSafeInteger(max)||max<=1)return 0;const a=new Uint32Array(1);if(window.crypto&&typeof window.crypto.getRandomValues==='function'){window.crypto.getRandomValues(a);return a[0]%max;}return Math.floor(Math.random()*max);}
 function cChars(s){return typeof Intl!=='undefined'&&Intl.Segmenter?Array.from(new Intl.Segmenter('zh-CN',{granularity:'grapheme'}).segment(s),x=>x.segment):Array.from(s);}
 function encryptC(text,count){const chars=cChars(text),pile=Array.from({length:count},()=>({ch:C_RANDOM_CHARS[cRandomInt(C_RANDOM_CHARS.length)],n:0}));chars.forEach((ch,i)=>pile.splice(cRandomInt(pile.length+1),0,{ch,n:i+1}));const positions=Array(chars.length);pile.forEach((item,i)=>{if(item.n)positions[item.n-1]=i+1;});return pile.map(x=>x.ch).join('')+'[kkkkkk]'+positions.join(',');}
