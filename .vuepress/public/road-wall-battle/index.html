@@ -164,7 +164,8 @@ const root=document.getElementById("app");
 const state={
  phase:1,
  config:{cols:8,rows:6,coinsY:1000,coinsD:1000,stepHours:1,tiles:[1,2,3,4,5,6]},
- tilePositions:{},
+ terrainPieces:[],
+ nextTerrainId:1,
  playerPositions:{Y:null,D:null},
  selectedPiece:null,
  currentTurn:"Y",
@@ -187,26 +188,24 @@ function fmtTime(minutes){
 function pieceMeta(id){
  if(id==="Y")return {name:"Y",icon:"Y",desc:"Y 方棋子",cls:"player-y"};
  if(id==="D")return {name:"D",icon:"D",desc:"D 方棋子",cls:"player-d"};
- const n=Number(String(id).replace("tile-",""));
+ const n=id.startsWith("palette-")?Number(id.slice(8)):Number(id.split("-")[1]);
  return {name:TYPES[n].name,icon:TYPES[n].icon,desc:TYPES[n].desc,cls:TYPES[n].cls};
 }
 function tileAt(index,ignoreId){
- for(const n of state.config.tiles){
-  const id="tile-"+n;
-  if(id!==ignoreId&&state.tilePositions[id]===index)return id;
- }
- return null;
+ return state.terrainPieces.find(tile=>tile.position===index&&tile.id!==ignoreId)||null;
 }
 function tileTypeAt(index){
- const id=tileAt(index);
- return id?Number(id.slice(5)):null;
+ const tile=tileAt(index);
+ return tile?tile.type:null;
 }
 function walkable(index){
  const n=tileTypeAt(index);
  return n===1||n===6;
 }
 function positionOf(id){
- return id==="Y"||id==="D"?state.playerPositions[id]:state.tilePositions[id];
+ if(id==="Y"||id==="D")return state.playerPositions[id];
+ const tile=state.terrainPieces.find(piece=>piece.id===id);
+ return tile?tile.position:null;
 }
 function setMessage(text,kind){
  state.message=text;
@@ -240,8 +239,8 @@ function startPlacement(){
   if(!Number.isFinite(coinsD)||coinsD<0||coinsD>1000000000)throw new Error("D 的初始金币必须是 0–1,000,000,000。");
   if(!Number.isFinite(stepHours)||stepHours<=0||stepHours>36)throw new Error("时间速度必须大于 0 且不超过 36 小时/步。");
   state.config={cols,rows,coinsY,coinsD,stepHours,tiles};
-  state.tilePositions={};
-  tiles.forEach(n=>state.tilePositions["tile-"+n]=null);
+  state.terrainPieces=[];
+  state.nextTerrainId=1;
   state.playerPositions={Y:null,D:null};
   state.selectedPiece=null;
   state.currentTurn="Y";
@@ -257,12 +256,12 @@ function startPlacement(){
  }
 }
 function allPlaced(){
- return state.config.tiles.every(n=>state.tilePositions["tile-"+n]!==null)&&
+ return state.config.tiles.every(n=>state.terrainPieces.some(tile=>tile.type===n))&&
   state.playerPositions.Y!==null&&state.playerPositions.D!==null&&
   walkable(state.playerPositions.Y)&&walkable(state.playerPositions.D);
 }
 function placedCount(){
- let count=state.config.tiles.filter(n=>state.tilePositions["tile-"+n]!==null).length;
+ let count=state.config.tiles.filter(n=>state.terrainPieces.some(tile=>tile.type===n)).length;
  if(state.playerPositions.Y!==null)count++;
  if(state.playerPositions.D!==null)count++;
  return count;
@@ -274,14 +273,23 @@ function placePiece(id,index){
   if(!walkable(index)){setMessage("Y 和 D 只能放在路（1）或家（6）上。","warn");render();return;}
   state.playerPositions[id]=index;
   setMessage(id+" 已放置在 "+cellName(index)+"。","good");
+ }else if(id.startsWith("palette-")){
+  const type=Number(id.slice(8));
+  if(!TYPES[type]||!state.config.tiles.includes(type)){setMessage("这枚地形棋子不在本局选择范围内。","warn");render();return;}
+  if(tileAt(index)){setMessage("这个格子已经有地形棋子，请选择其他空格。","warn");render();return;}
+  const instance={id:"tile-"+type+"-"+state.nextTerrainId++,type:type,position:index};
+  state.terrainPieces.push(instance);
+  setMessage("已放置第 "+state.terrainPieces.filter(tile=>tile.type===type).length+" 枚"+TYPES[type].name+"。","good");
  }else{
-  const old=state.tilePositions[id];
+  const tile=state.terrainPieces.find(piece=>piece.id===id);
+  if(!tile)return;
   const occupied=tileAt(index,id);
-  if(occupied){setMessage("一个格子只能放置一枚地形棋子。","warn");render();return;}
-  const playersOnTile=["Y","D"].filter(player=>old!==null&&old!==undefined&&state.playerPositions[player]===old);
-  state.tilePositions[id]=index;
+  if(occupied){setMessage("目标格已经有地形棋子，请选择其他空格。","warn");render();return;}
+  const old=tile.position;
+  const playersOnTile=["Y","D"].filter(player=>state.playerPositions[player]===old);
+  tile.position=index;
   playersOnTile.forEach(player=>{state.playerPositions[player]=index;});
-  setMessage(pieceMeta(id).name+" 已放置在 "+cellName(index)+"。"+(playersOnTile.length?"，其上的 "+playersOnTile.join("、")+" 随地形一起移动。":""),"good");
+  setMessage(pieceMeta(id).name+" 已移动到 "+cellName(index)+"。"+(playersOnTile.length?"，其上的 "+playersOnTile.join("、")+" 随地形一起移动。":""),"good");
  }
  state.selectedPiece=null;
  render();
@@ -291,17 +299,19 @@ function cellName(index){
 }
 function unplacePiece(id){
  if(state.phase!==2)return;
+ if(id.startsWith("palette-"))return;
  if(id==="Y"||id==="D"){
   state.playerPositions[id]=null;
  }else{
-  const old=state.tilePositions[id];
-  if(old!==null&&old!==undefined&&(state.playerPositions.Y===old||state.playerPositions.D===old)){
-   setMessage("先移动该格上的 Y 或 D，才能取回地形棋子。","warn");render();return;
+  const tile=state.terrainPieces.find(piece=>piece.id===id);
+  if(!tile)return;
+  if(["Y","D"].some(player=>state.playerPositions[player]===tile.position)){
+   setMessage("该地形格上有 Y 或 D，不能移除。","warn");render();return;
   }
-  state.tilePositions[id]=null;
+  state.terrainPieces=state.terrainPieces.filter(piece=>piece.id!==id);
  }
  state.selectedPiece=null;
- setMessage(pieceMeta(id).name+" 已放回待摆区。","");
+ setMessage(pieceMeta(id).name+" 已从棋盘移除。","");
  render();
 }
 function selectPiece(id){
@@ -383,7 +393,7 @@ function renderSteps(){
   '<div class="step '+(state.phase===3?"active":"")+'"><span class="step-number">3</span><strong>走棋阶段</strong></div></div>';
 }
 function renderHeader(){
- let html='<header class="header"><div class="brand"><div class="brand-mark">路</div><div><h1>路墙源大战</h1><p>双人回合制棋盘 · 浏览器版</p></div></div><div class="version">WEB EDITION · V1.1</div></header>';
+ let html='<header class="header"><div class="brand"><div class="brand-mark">路</div><div><h1>路墙源大战</h1><p>双人回合制棋盘 · 浏览器版</p></div></div><div class="version">WEB EDITION · V1.2</div></header>';
  html+=renderSteps();
  if(state.phase>1){
   const time=state.phase===2?"00:00":fmtTime(state.timeMinutes);
@@ -399,7 +409,7 @@ function renderHeader(){
 function renderSetup(){
  const pieces=Object.keys(TYPES).map(k=>'<div class="legend-item"><span class="legend-icon">'+TYPES[k].icon+'</span><span><b>'+k+' '+TYPES[k].name+'</b></span></div>').join("");
  return '<main class="setup-layout">'+
- '<section class="panel panel-pad"><div class="eyebrow">PHASE 01 / SETUP</div><h2 class="section-heading">创建一场新对局</h2><p class="section-copy">先设置棋盘、双方金币和时间推进速度，再选择本局要使用的地形棋子。每种选中的地形棋子各一枚，Y、D 各一枚。</p>'+
+ '<section class="panel panel-pad"><div class="eyebrow">PHASE 01 / SETUP</div><h2 class="section-heading">创建一场新对局</h2><p class="section-copy">先设置棋盘、双方金币和时间推进速度，再选择本局要使用的地形棋子。1～6 号地形棋子可无限复制，Y、D 各只有一枚。</p>'+
  '<div class="form-grid">'+
  '<div class="field"><label for="cols">棋盘长度（列数）</label><input id="cols" type="number" min="3" max="12" step="1" value="'+state.config.cols+'"><small>3–12 列</small></div>'+
  '<div class="field"><label for="rows">棋盘宽度（行数）</label><input id="rows" type="number" min="3" max="12" step="1" value="'+state.config.rows+'"><small>3–12 行</small></div>'+
@@ -412,20 +422,20 @@ function renderSetup(){
  '<div class="button-row"><button class="button primary" data-action="start-placement">确认设置，进入摆棋阶段 →</button></div></section>'+
  '<aside class="panel rule-card"><div><div class="eyebrow">HOW TO PLAY</div><h2 class="section-heading">三阶段规则</h2><div class="rule-list">'+
  '<div class="rule"><div class="rule-icon">⚙</div><div><strong>1. 设置阶段</strong><span>选择棋盘尺寸、Y/D 初始金币、每步增加的游戏时间，以及本局地形棋子。</span></div></div>'+
- '<div class="rule"><div class="rule-icon">♟</div><div><strong>2. 摆棋阶段</strong><span>把选中的地形棋子和 Y、D 拖到棋盘。Y、D 只能放在路或家上。</span></div></div>'+
+ '<div class="rule"><div class="rule-icon">♟</div><div><strong>2. 摆棋阶段</strong><span>1～6 号地形棋子可重复放置任意数量；Y、D 各一枚，只能放在路或家上。</span></div></div>'+
  '<div class="rule"><div class="rule-icon">↗</div><div><strong>3. 走棋阶段</strong><span>Y 先手，双方轮流行动。每次只能向上下左右移动一格，落点必须是路或家。</span></div></div>'+
  '<div class="rule"><div class="rule-icon">◷</div><div><strong>36 小时倒计时</strong><span>游戏从 00:00 开始，每走一步推进设定的小时数，到达 36:00 后结束。</span></div></div>'+
  '</div></div><div class="message">本版本先实现棋盘、摆棋、轮流移动、金币显示和游戏时间。金币收支、棋子特殊能力及胜负条件尚未定义，因此暂不自行添加。</div></aside></main>';
 }
 function renderCell(index){
- const tileId=tileAt(index);
- const type=tileId?TYPES[Number(tileId.slice(5))]:null;
+ const tile=tileAt(index);
+ const type=tile?TYPES[tile.type]:null;
  const players=["Y","D"].filter(p=>state.playerPositions[p]===index);
  const isLegal=state.phase===3&&state.selectedPiece===state.currentTurn&&!state.gameOver&&neighbors(state.playerPositions[state.currentTurn]===null?-1:state.playerPositions[state.currentTurn]).includes(index)&&walkable(index);
  const classes=["cell",type?type.cls:"empty",isLegal?"legal":""].filter(Boolean).join(" ");
  let inner="";
- if(tileId&&type){
-  inner+='<div class="cell-stamp" data-piece-id="'+tileId+'"><span class="cell-icon">'+type.icon+'</span><span class="cell-name">'+type.name+'</span></div>';
+ if(tile&&type){
+  inner+='<div class="cell-stamp" data-piece-id="'+tile.id+'"><span class="cell-icon">'+type.icon+'</span><span class="cell-name">'+type.name+'</span></div>';
  }else{
   inner+='<span class="cell-empty-mark">＋</span>';
  }
@@ -441,21 +451,25 @@ function renderBoard(){
 }
 function renderPieceCard(id){
  const meta=pieceMeta(id);
- const placed=positionOf(id)!==null&&positionOf(id)!==undefined;
+ const isPalette=id.startsWith("palette-");
+ const placed=!isPalette&&positionOf(id)!==null&&positionOf(id)!==undefined;
  const selected=state.selectedPiece===id;
- return '<div class="piece-card '+meta.cls+(selected?" selected":"")+(placed?" placed":"")+'" data-piece-id="'+id+'">'+
- '<div class="piece-icon">'+meta.icon+'</div><div><div class="piece-name">'+(id.startsWith("tile-")?id.slice(5)+" · ":"")+meta.name+'</div><div class="piece-desc">'+meta.desc+'</div></div><span class="piece-status">'+(placed?"已放置 · 可继续拖动":"待摆放")+'</span></div>';
+ const draggable=isPalette||!placed;
+ const namePrefix=isPalette?id.slice(8)+" · ":"";
+ const status=isPalette?"无限供应":(placed?"已放置 · 从棋盘拖动":"待摆放");
+ return '<div class="piece-card '+meta.cls+(selected?" selected":"")+(placed?" placed":"")+'" '+(draggable?'data-piece-id="'+id+'"':"")+'>'+
+ '<div class="piece-icon">'+meta.icon+'</div><div><div class="piece-name">'+namePrefix+meta.name+'</div><div class="piece-desc">'+meta.desc+'</div></div><span class="piece-status">'+status+'</span></div>';
 }
 function renderStage2(){
- const ids=state.config.tiles.map(n=>"tile-"+n).concat(["Y","D"]);
+ const ids=state.config.tiles.map(n=>"palette-"+n).concat(["Y","D"]);
  const count=placedCount(),total=totalPieces(),complete=allPlaced();
  return '<main class="play-layout">'+
- '<aside class="panel side-panel"><div class="eyebrow">PHASE 02</div><h2 class="side-title">待摆棋子</h2><p class="side-copy">所有棋子放置后仍保留在棋子栏中，可反复拖动调整位置。地形棋子不能重叠；Y、D 必须放在路或家上。</p><div class="piece-list">'+ids.map(renderPieceCard).join("")+'</div>'+
+ '<aside class="panel side-panel"><div class="eyebrow">PHASE 02</div><h2 class="side-title">待摆棋子</h2><p class="side-copy">1～6 号地形棋子为无限供应，拖一次就在棋盘上新增一枚；棋盘上的地形棋子也可单独拖动。Y、D 各只有一枚，放置后只能从棋盘拖动。</p><div class="piece-list">'+ids.map(renderPieceCard).join("")+'</div>'+
  '<div class="placement-progress"><span>摆放进度</span><b>'+count+' / '+total+'</b></div><div class="mini-progress"><span style="width:'+(count/total*100)+'%"></span></div>'+
  '<div class="button-row"><button class="button ghost" data-action="back-setup">返回设置</button></div></aside>'+
  renderBoard()+
  '<aside class="panel side-panel right-panel"><div class="eyebrow">PLACEMENT CHECK</div><h2 class="side-title">摆棋检查</h2><p class="side-copy">开始游戏前，所有选中的棋子都必须放置完成。</p>'+
- '<div class="rule-box"><strong>必须满足</strong><ul><li>所有选中的地形棋子各放置一枚</li><li>Y 和 D 都已放置</li><li>Y 和 D 所在格必须是路或家</li><li>每个格最多放一枚地形棋子</li></ul></div>'+
+ '<div class="rule-box"><strong>必须满足</strong><ul><li>每种选中的地形棋子至少放置一枚，可重复放置</li><li>Y 和 D 都已放置</li><li>Y 和 D 所在格必须是路或家</li><li>每个格最多放一枚地形棋子</li></ul></div>'+
  '<div class="message '+(state.messageKind||"")+'">'+(state.message||"请开始摆棋。")+'</div>'+
  '<div class="button-row"><button class="button primary" data-action="start-game" '+(complete?"":"disabled")+'>摆棋完成，开始游戏 →</button></div>'+
  '</aside></main>';
