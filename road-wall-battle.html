@@ -158,11 +158,12 @@ button{cursor:pointer}
 
 .board-actions{display:flex;flex-wrap:wrap;gap:9px;align-items:center;padding:10px 12px;margin-bottom:12px;border-bottom:1px solid #34495a}
 .board-actions .button{min-width:145px}
-</style>
+.cell.public-piece{background:transparent!important;border-color:transparent!important}.cell-stamp.public-piece{background:transparent!important;border-color:transparent!important;box-shadow:none!important}</style>
 </head>
 <body>
 <div id="app"></div>
 <script>
+
 
 
 
@@ -196,7 +197,7 @@ function near(i,diagonal){
 }
 function coins(p){return p==="Y"?state.config.coinsY:state.config.coinsD;}
 function setCoins(p,n){if(p==="Y")state.config.coinsY=n;else state.config.coinsD=n;}
-function terrain(type,index,owner){let t={id:"tile-"+type+"-"+state.nextTerrainId++,type,position:index,owner:owner||null,durability:TYPES[type].max};state.terrainPieces.push(t);return t;}
+function terrain(type,index,owner){let maxDurability=TYPES[type].max;let t={id:"tile-"+type+"-"+state.nextTerrainId++,type,position:index,owner:owner||null,maxDurability,durability:maxDurability};state.terrainPieces.push(t);return t;}
 function playersReady(){return state.playerPositions.Y!==null&&state.playerPositions.D!==null&&walkable(state.playerPositions.Y)&&walkable(state.playerPositions.D);}
 function parseTypes(raw){let v=String(raw||"").trim().replace(/[，、；;]/g,",");let a=/[,\s]/.test(v)?v.split(/[,\s]+/).filter(Boolean):Array.from(v);let n=a.map(Number);if(n.some(x=>!Number.isInteger(x)||x<1||x>6))throw Error("棋子编号只能是 1 到 6。");n=[...new Set(n)].sort();if(!n.includes(1)||!n.includes(6))throw Error("必须选择路（1）和家（6）。");return n;}
 function startPlacement(){
@@ -318,19 +319,22 @@ async function fireSalvo(){
    p.x+=p.dx;p.y+=p.dy;
    if(p.x<0||p.x>=state.config.cols||p.y<0||p.y>=state.config.rows){p.active=false;continue;}
    const index=p.y*state.config.cols+p.x;
-   const victim=["Y","D"].find(side=>side!==shooter&&state.playerPositions[side]===index);
-   if(victim){loseByBlast(victim,shooter);return;}
    if(state.playerPositions[shooter]===index)continue;
    const tile=tileAt(index);
    if(tile&&(!tile.owner||tile.owner!==shooter)){
+    const victim=["Y","D"].find(side=>side!==shooter&&state.playerPositions[side]===index);
     tile.durability-=100;
     if(tile.durability<0){
      state.terrainPieces=state.terrainPieces.filter(t=>t.id!==tile.id);
      const reward=Math.floor(COST[tile.type]*0.6);
      setCoins(shooter,coins(shooter)+reward);
      p.result="摧毁"+TYPES[tile.type].name+"，获得"+reward+"金币";
-    }else p.result="命中"+TYPES[tile.type].name+"，耐久降至"+tile.durability;
-    p.active=false;
+     p.active=false;
+     if(victim){loseByBlast(victim,shooter);return;}
+    }else{
+     p.result="命中"+TYPES[tile.type].name+"，耐久降至"+tile.durability;
+     p.active=false;
+    }
    }
   }
   state.projectilePositions=projectiles.filter(p=>p.active).map(p=>p.y*state.config.cols+p.x);
@@ -384,14 +388,14 @@ function renderCell(i){
  let legal=(state.selectedPiece==="demolish"&&!!t&&(state.phase===2||(state.playerPositions[side]!==null&&near(state.playerPositions[side],true).includes(i))))||
  (state.phase===3&&state.selectedPiece===state.currentTurn&&near(state.playerPositions[state.currentTurn],false).includes(i)&&walkable(i))||
  (state.phase===3&&state.selectedPiece&&state.selectedPiece.startsWith("buy-")&&near(state.playerPositions[state.currentTurn],true).includes(i)&&!t);
- let owner=t&&t.owner?" owner-"+t.owner.toLowerCase():"",lit=isNightTime()&&isIlluminated(i),inside="";
- if(t){inside='<div class="cell-stamp'+owner+'" data-piece-id="'+t.id+'"><span class="cell-icon">'+type.icon+'</span><span class="cell-name">'+type.name+'</span>';
-  if(type.max>0&&t.durability<type.max){let pct=Math.max(0,t.durability/type.max*100);inside+='<span class="durability-wrap"><span class="durability-bar"><i style="width:'+pct+'%"></i></span><small>'+Math.max(0,t.durability)+'/'+type.max+'</small></span>';}
+ let owner=t&&t.owner?" owner-"+t.owner.toLowerCase():"",publicClass=t&&!t.owner?" public-piece":"",lit=isNightTime()&&isIlluminated(i),inside="";
+ if(t){inside='<div class="cell-stamp'+owner+publicClass+'" data-piece-id="'+t.id+'"><span class="cell-icon">'+type.icon+'</span><span class="cell-name">'+type.name+'</span>';
+  if(t.maxDurability>0){let pct=Math.max(0,Math.min(100,t.durability/t.maxDurability*100));inside+='<span class="durability-wrap"><span class="durability-bar"><i style="width:'+pct+'%"></i></span><small>'+Math.max(0,t.durability)+'/'+t.maxDurability+'</small></span>';}
   inside+='</div>';
  }else inside='<span class="cell-empty-mark">＋</span>';
  if(players.length)inside+='<div class="tokens">'+players.map(p=>'<span class="player-token '+p.toLowerCase()+(state.phase===3&&p===state.currentTurn?" active":"")+'" data-piece-id="'+p+'">'+p+'</span>').join("")+'</div>';
  if(state.projectilePositions.includes(i))inside+='<span class="projectile">✹</span>';
- return '<button type="button" class="cell '+(type?type.cls:"empty")+owner+(lit?" lit":"")+(type&&type.cls==="lamp"&&isNightTime()?" lamp-lit":"")+(legal?" legal":"")+'" data-cell="'+i+'">'+inside+'</button>';
+ return '<button type="button" class="cell '+(type?type.cls:"empty")+owner+publicClass+(lit?" lit":"")+(type&&type.cls==="lamp"&&isNightTime()?" lamp-lit":"")+(legal?" legal":"")+'" data-cell="'+i+'">'+inside+'</button>';
 }
 function renderBoard(){let a=[];for(let i=0;i<state.config.cols*state.config.rows;i++)a.push(renderCell(i));let ready=usableCannons(state.currentTurn).filter(c=>state.cannonOrders[c.id]).length;let toolbar=state.phase===3?'<div class="board-actions"><button class="button '+(state.selectedPiece==="demolish"?"danger":"secondary")+'" data-action="demolish-mode">拆除周围棋子（返还60%）</button>'+(usableCannons(state.currentTurn).length?'<button class="button primary" data-action="fire-salvo" '+(ready?"":"disabled")+'">发射已选炮弹（'+ready+' 门）</button>':'')+'</div>':"";return '<section class="panel board-panel">'+toolbar+'<div class="board-heading"><h2>棋盘</h2><span>'+state.config.cols+' 列 × '+state.config.rows+' 行</span></div><div class="board-scroll"><div class="board" style="--cols:'+state.config.cols+'">'+a.join("")+'</div></div><div class="board-note">金色高亮为当前可操作格；摆棋阶段免费，第三阶段购买、拆除、移动、开炮都消耗一步。</div></section>';}
 function card(id){
@@ -453,6 +457,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
