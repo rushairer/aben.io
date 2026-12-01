@@ -33,11 +33,7 @@
 <button class="action primary" data-choice="1">1 / A 加密</button><button class="action" data-choice="2">2 / A 解密</button><button class="action" data-choice="3">3 / B 加密</button><button class="action" data-choice="4">4 / B 解密</button><button class="action" data-choice="5">5 / C 加密</button><button class="action" data-choice="6">6 / C 解密</button><button class="action" id="clearButton">清空窗口</button>
 </div>
 </div></section>
-<section class="help">
-<div class="card"><h2>当前已实现</h2><p><strong>1–2. A 密码</strong> — 直接编码与解码拼音、字母。</p><p><strong>3–4. B 密码</strong> — 按 30/60 分段取补数，声调按 4 减去原值。</p><p><strong>5–6. C 密码</strong> — 随机字符混排并用位置索引还原原文。</p></div>
-<div class="card"><h2>A 编码规则</h2><p><strong>拼音字母</strong>：a–z → 1–26；zh/ch/sh/rz → 27/28/29/30。</p><p><strong>原始字母</strong>：小写 a–z → 1–26；大写 A–Z → 31–56。</p><p><strong>声调</strong>：一声1、二声2、三声3、四声4、轻声0。</p><p><strong>A</strong>：原样编码；<strong>B</strong>：字母编码分段取补数，声调 4−原值；每字一个中括号，拼音字母间用 x，音调前只用一个冒号。</p></div>
-</section>
-<div class="footer">C 随机库：<strong id="hanPoolCount">正在统计汉字数量…</strong><br>拼音转换由浏览器加载 pinyin-pro；密文生成在本地完成，不会上传输入内容。</div>
+
 </main>
 <script>
 'use strict';
