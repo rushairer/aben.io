@@ -174,6 +174,7 @@ button{cursor:pointer}
 
 
 
+
 (function(){
 "use strict";
 const TYPES={1:{name:"路",icon:"🛣️",cls:"road",max:0},2:{name:"墙",icon:"🧱",cls:"wall",max:300},3:{name:"源",icon:"🔋",cls:"source",max:0},4:{name:"炮",icon:"🎯",cls:"cannon",max:0},5:{name:"灯",icon:"💡",cls:"lamp",max:0},6:{name:"家",icon:"🏠",cls:"home",max:500}};
@@ -234,11 +235,11 @@ function placePiece(id,index){
  }else if(id.startsWith("palette-")){
   let type=+id.slice(8);if(!state.config.tiles.includes(type))return;
   if(tileAt(index)){msg("该格已有地形棋子。","warn");render();return;}
-  terrain(type,index,null);autoPlaceComputerPlayers();msg("免费放置公共棋子："+TYPES[type].name+"。","good");
+  terrain(type,index,null);msg("免费放置公共棋子："+TYPES[type].name+"。","good");
  }else{
   let t=state.terrainPieces.find(x=>x.id===id);if(!t)return;
   if(tileAt(index,id)){msg("目标格已有地形棋子。","warn");render();return;}
-  let old=t.position;t.position=index;["Y","D"].forEach(p=>{if(state.playerPositions[p]===old)state.playerPositions[p]=index;});autoPlaceComputerPlayers();
+  let old=t.position;t.position=index;["Y","D"].forEach(p=>{if(state.playerPositions[p]===old)state.playerPositions[p]=index;});
   msg(TYPES[t.type].name+" 已移动。","good");
  }
  state.selectedPiece=null;render();
@@ -308,36 +309,53 @@ async function runComputerTurn(){
  if(state.gameOver||state.phase!==3){state.computerBusy=false;return;}
  try{
   const cannons=usableCannons(player);
-  if(cannons.length&&level>=4){
+  if(cannons.length){
    state.cannonOrders={};
-   cannons.forEach(c=>{const choice=cannonDirectionForAI(c,player);if(choice.score>=(level===5?100:180))state.cannonOrders[c.id]=choice.direction;});
+   cannons.forEach(c=>{const choice=cannonDirectionForAI(c,player);if(choice.score>=(level===1?950:level===2?500:level===3?250:level===4?180:100))state.cannonOrders[c.id]=choice.direction;});
    if(Object.keys(state.cannonOrders).length){await fireSalvo();return;}
   }
   const from=state.playerPositions[player],target=state.playerPositions[enemy];
+  const empty=near(from,true).filter(i=>!tileAt(i)&&!["Y","D"].some(p=>state.playerPositions[p]===i));
+  const adjacent=near(from,true).map(i=>tileAt(i)).filter(Boolean);
+  const hasSource=adjacent.some(t=>t.type===3)||state.terrainPieces.some(t=>t.type===3&&near(t.position,false).includes(from));
+  const hasCannon=adjacent.some(t=>t.type===4)||state.terrainPieces.some(t=>t.type===4&&near(t.position,true).includes(from));
+  const inDanger=isDarkDangerTime()&&!isIlluminated(from);
+  let buildType=null;
+  if(level>=2&&empty.length){
+   if(inDanger&&state.config.tiles.includes(5)&&coins(player)>=COST[5]&&!adjacent.some(t=>t.type===5))buildType=5;
+   else if(!hasSource&&state.config.tiles.includes(3)&&coins(player)>=COST[3])buildType=3;
+   else if(hasSource&&!hasCannon&&state.config.tiles.includes(4)&&coins(player)>=COST[4])buildType=4;
+   else if(level>=3&&hasSource&&state.config.tiles.includes(5)&&coins(player)>=COST[5]&&!adjacent.some(t=>t.type===5))buildType=5;
+   else if(level>=4&&state.config.tiles.includes(2)&&coins(player)>=COST[2]&&adjacent.length===0)buildType=2;
+   else if(state.config.tiles.includes(1)&&coins(player)>=COST[1]&&near(from,false).filter(i=>walkable(i)).length===0)buildType=1;
+  }
+  if(buildType!==null){
+   let candidates=empty.slice();
+   if(buildType===3)candidates.sort((x,y)=>manhattan(x,target)-manhattan(y,target));
+   else if(buildType===4||buildType===5)candidates=candidates.filter(i=>near(i,false).some(n=>typeAt(n)===3));
+   if(candidates.length){buyPiece(player,buildType,candidates[0]);return;}
+  }
+  if(level>=4&&adjacent.length){
+   const destructible=adjacent.filter(t=>t.owner!==player);
+   if(destructible.length){const targetTile=destructible.sort((x,y)=>(x.owner===enemy?0:1)-(y.owner===enemy?0:1))[0];demolish(player,targetTile.position);return;}
+  }
   let moves=near(from,false).filter(i=>walkable(i));
   if(level>=3)moves=moves.filter(computerSafeAt);
   if(moves.length){
    let chosen;
    if(level===1)chosen=moves[Math.floor(Math.random()*moves.length)];
    else{
-    moves.sort((a,b)=>manhattan(a,target)-manhattan(b,target));
+    moves.sort((x,y)=>manhattan(x,target)-manhattan(y,target));
     const pool=level===2?moves.slice(0,Math.max(1,Math.ceil(moves.length*.75))):level===3?moves.slice(0,Math.min(2,moves.length)):moves.slice(0,1);
     chosen=pool[Math.floor(Math.random()*pool.length)];
    }
    movePlayer(player,chosen);return;
   }
-  const empty=near(from,true).filter(i=>!tileAt(i)&&!["Y","D"].some(p=>state.playerPositions[p]===i));
   if(empty.length&&state.config.tiles.includes(1)&&coins(player)>=COST[1]){
-   let chosen=empty[0];if(level>=3)chosen=empty.sort((a,b)=>manhattan(a,target)-manhattan(b,target))[0];
+   const chosen=level>=3?empty.sort((x,y)=>manhattan(x,target)-manhattan(y,target))[0]:empty[0];
    buyPiece(player,1,chosen);return;
   }
-  const adjacent=near(from,true).map(i=>tileAt(i)).filter(Boolean);
-  if(adjacent.length&&level>=2){
-   const tile=adjacent.sort((a,b)=>(a.owner===enemy?0:1)-(b.owner===enemy?0:1))[0];
-   demolish(player,tile.position);return;
-  }
-  state.aiPasses++;state.currentTurn=enemy;state.selectedPiece=null;
-  msg(player+" 电脑没有合法行动，本回合跳过。","warn");render();
+  state.aiPasses++;state.currentTurn=enemy;state.selectedPiece=null;msg(player+" 电脑没有合法行动，本回合跳过。","warn");render();
  }finally{
   state.computerBusy=false;
   if(state.phase===3&&!state.gameOver&&isComputer(state.currentTurn)&&state.aiPasses<2)scheduleComputerTurn();
@@ -498,7 +516,7 @@ function card(id){
  return '<div class="piece-card '+m.cls+(selected?" selected":"")+(placed?" placed":"")+'" '+((palette||!placed)?'data-piece-id="'+id+'"':"")+'><div class="piece-icon">'+m.icon+'</div><div><div class="piece-name">'+(palette?id.slice(8)+" · ":"")+m.name+'</div><div class="piece-desc">'+(palette?"无限供应":m.name)+'</div></div><span class="piece-status">'+(palette?"无限供应":placed?"已放置":"待摆放")+'</span></div>';
 }
 function renderStage2(){
- let ids=state.config.tiles.map(n=>"palette-"+n).concat(["Y","D"].filter(p=>!isComputer(p))),ready=playersReady();
+ let ids=state.config.tiles.map(n=>"palette-"+n),ready=playersReady();
  return '<main class="play-layout"><aside class="panel side-panel"><div class="eyebrow">PHASE 02</div><h2 class="side-title">待摆棋子</h2><p class="side-copy">地形棋子无限供应且免费，第二阶段放置的地形棋子属于公共区域；Y、D 各一枚。</p><div class="button-row"><button class="button '+(state.placementSide==="Y"?"primary":"secondary")+'" data-action="side-y">Y 拆除中心</button><button class="button '+(state.placementSide==="D"?"primary":"secondary")+'" data-action="side-d">D 拆除中心</button></div><div class="piece-list">'+ids.map(card).join("")+'</div><div class="button-row"><button class="button '+(state.selectedPiece==="demolish"?"danger":"ghost")+'" data-action="demolish-mode">拆除周围棋子</button><button class="button ghost" data-action="back-setup">返回设置</button></div></aside>'+renderBoard()+
  '<aside class="panel side-panel right-panel"><div class="eyebrow">PLACEMENT CHECK</div><h2 class="side-title">进入条件</h2><div class="rule-box"><strong>只需满足</strong><ul><li>Y、D 都已放在路或家上</li><li>地形棋子可不放或放任意数量</li><li>摆棋放置、拆除均免费</li></ul></div><div class="message '+state.messageKind+'">'+(state.message||"放好 Y 和 D 即可开始。")+'</div><div class="button-row"><button class="button primary" data-action="start-game" '+(ready?"":"disabled")+'>进入第三阶段 →</button></div></aside></main>';
 }
@@ -536,7 +554,7 @@ root.addEventListener("click",e=>{
 root.addEventListener("pointerdown",e=>{
  let el=e.target.closest("[data-piece-id]");if(!el)return;let id=el.dataset.pieceId;
  if(state.phase===3&&(state.gameOver||state.actionLocked||isComputer(state.currentTurn)||(!id.startsWith("buy-")&&id!==state.currentTurn)))return;
- if(state.phase===2&&(id==="Y"||id==="D")&&isComputer(id))return;
+
  if(state.phase!==2&&state.phase!==3)return;drag={id,x:e.clientX,y:e.clientY,moved:false};
 });
 document.addEventListener("pointermove",e=>{
@@ -555,6 +573,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
