@@ -177,6 +177,7 @@ button{cursor:pointer}
 
 
 
+
 (function(){
 "use strict";
 const TYPES={1:{name:"路",icon:"🛣️",cls:"road",max:0},2:{name:"墙",icon:"🧱",cls:"wall",max:300},3:{name:"源",icon:"🔋",cls:"source",max:0},4:{name:"炮",icon:"🎯",cls:"cannon",max:0},5:{name:"灯",icon:"💡",cls:"lamp",max:0},6:{name:"家",icon:"🏠",cls:"home",max:500}};
@@ -306,22 +307,45 @@ function computerSafeAt(index,player){
  const next=(state.timeMinutes+Math.round(state.config.stepHours*40))%1440,hour=Math.floor(next/40);
  return (!(hour<6||hour>=30)||isIlluminated(index))&&!enemyCannonThreats(player).has(index);
 }
+function tileBlocksOwnCannonShot(tile,player){
+ const enemy=player==="Y"?"D":"Y",target=state.playerPositions[enemy];
+ for(const cannon of usableCannons(player)){
+  for(const dir of DIRS){
+   let x=cannon.position%state.config.cols,y=Math.floor(cannon.position/state.config.cols);
+   while(true){
+    x+=dir[2];y+=dir[3];if(x<0||x>=state.config.cols||y<0||y>=state.config.rows)break;
+    const i=y*state.config.cols+x;
+    if(i===target)break;
+    const hit=tileAt(i);
+    if(hit){if(hit.id===tile.id)return true;break;}
+   }
+  }
+ }
+ return false;
+}
+function tileOpensStrategicRoute(tile,player){
+ const origin=state.playerPositions[player];
+ const dx=tile.position%state.config.cols-origin%state.config.cols;
+ const dy=Math.floor(tile.position/state.config.cols)-Math.floor(origin/state.config.cols);
+ if(Math.abs(dx)>1||Math.abs(dy)>1)return false;
+ const x=tile.position%state.config.cols,y=Math.floor(tile.position/state.config.cols);
+ const candidates=[[x+Math.sign(dx),y+Math.sign(dy)],[x+Math.sign(dx),y],[x,y+Math.sign(dy)]];
+ return candidates.some(([nx,ny])=>{
+  if(nx<0||nx>=state.config.cols||ny<0||ny>=state.config.rows)return false;
+  const i=ny*state.config.cols+nx;
+  return walkable(i)&&!["Y","D"].some(p=>state.playerPositions[p]===i);
+ });
+}
 function chooseComputerDemolition(player,moveOptions){
- const enemy=player==="Y"?"D":"Y",origin=state.playerPositions[player];
- const adjacent=near(origin,true).map(i=>tileAt(i)).filter(t=>t&&!["Y","D"].some(p=>state.playerPositions[p]===t.position));
+ const origin=state.playerPositions[player];
+ const adjacent=near(origin,true).map(i=>tileAt(i)).filter(t=>t&&t.owner!==player&&!["Y","D"].some(p=>state.playerPositions[p]===t.position));
  if(!adjacent.length)return null;
- const threats=enemyCannonThreats(player),currentThreat=threats.has(origin);
  const safeMoves=moveOptions.filter(i=>computerSafeAt(i,player));
- const blockedMoves=moveOptions.length===0||safeMoves.length===0;
- const candidates=adjacent.map(t=>{
-  const removesThreat=threats.has(t.position);
-  const opensWalk=near(t.position,false).some(i=>walkable(i));
-  const score=(t.owner===enemy?5:t.owner?0:3)+(removesThreat?12:0)+(blockedMoves&&opensWalk?8:0)+(currentThreat&&removesThreat?15:0);
-  return {tile:t,score};
- }).filter(x=>x.score>0).sort((x,y)=>y.score-x.score);
- if(!candidates.length)return null;
- if(blockedMoves||currentThreat||candidates[0].score>=12)return candidates[0].tile;
- return null;
+ const hasSafeMove=safeMoves.length>0;
+ const candidates=adjacent.map(tile=>({tile,clearsShot:tileBlocksOwnCannonShot(tile,player),opensRoute:tileOpensStrategicRoute(tile,player)}))
+  .filter(x=>x.clearsShot||(x.opensRoute&&!hasSafeMove));
+ candidates.sort((x,y)=>(Number(y.clearsShot)*3+Number(y.opensRoute))-(Number(x.clearsShot)*3+Number(x.opensRoute)));
+ return candidates.length?candidates[0].tile:null;
 }
 function chooseComputerMove(player,level,moves,target){
  if(!moves.length)return null;
@@ -344,10 +368,6 @@ async function runComputerTurn(){
   let moves=near(from,false).filter(i=>walkable(i));
   const safeMoves=moves.filter(i=>computerSafeAt(i,player));
   const threatened=enemyCannonThreats(player).has(from);
-  const demolition=chooseComputerDemolition(player,moves);
-  if(demolition&&(threatened||safeMoves.length===0||moves.length===0||level>=4)){
-   demolish(player,demolition.position);return;
-  }
   const cannons=usableCannons(player);
   if(cannons.length){
    state.cannonOrders={};
@@ -357,6 +377,12 @@ async function runComputerTurn(){
     if(choice.score>=threshold)state.cannonOrders[c.id]=choice.direction;
    });
    if(Object.keys(state.cannonOrders).length){await fireSalvo();return;}
+  }
+  const demolition=chooseComputerDemolition(player,moves);
+  if(demolition){demolish(player,demolition.position);return;}
+  if(threatened&&safeMoves.length){
+   const escape=chooseComputerMove(player,level,safeMoves,target);
+   if(escape!==null){movePlayer(player,escape);return;}
   }
   const empty=near(from,true).filter(i=>!tileAt(i)&&!["Y","D"].some(p=>state.playerPositions[p]===i));
   const adjacent=near(from,true).map(i=>tileAt(i)).filter(Boolean);
@@ -378,18 +404,6 @@ async function runComputerTurn(){
    else if(buildType===4||buildType===5)candidates=candidates.filter(i=>near(i,false).some(n=>typeAt(n)===3));
    if(candidates.length){buyPiece(player,buildType,candidates[0]);return;}
   }
-  if(level>=3&&adjacent.length){
-   const destructible=adjacent.filter(t=>t.owner!==player);
-   if(destructible.length){
-    const threatsNow=enemyCannonThreats(player);
-    const t=destructible.sort((x,y)=>{
-     const sx=(x.owner===enemy?4:2)+(threatsNow.has(x.position)?8:0);
-     const sy=(y.owner===enemy?4:2)+(threatsNow.has(y.position)?8:0);
-     return sy-sx;
-    })[0];
-    if(threatened||safeMoves.length===0||level>=5){demolish(player,t.position);return;}
-   }
-  }
   moves=near(from,false).filter(i=>walkable(i));
   const chosen=chooseComputerMove(player,level,moves,target);
   if(chosen!==null){movePlayer(player,chosen);return;}
@@ -397,7 +411,6 @@ async function runComputerTurn(){
    const candidate=empty.sort((x,y)=>manhattan(x,target)-manhattan(y,target))[0];
    buyPiece(player,1,candidate);return;
   }
-  if(demolition){demolish(player,demolition.position);return;}
   state.aiPasses++;state.currentTurn=enemy;state.selectedPiece=null;msg(player+" 电脑没有合法行动，本回合跳过。","warn");render();
  }finally{
   state.computerBusy=false;
@@ -617,6 +630,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
