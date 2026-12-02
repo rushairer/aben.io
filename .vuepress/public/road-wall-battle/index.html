@@ -182,6 +182,7 @@ button{cursor:pointer}
 
 
 
+
 (function(){
 "use strict";
 const TYPES={1:{name:"路",icon:"🛣️",cls:"road",max:0},2:{name:"墙",icon:"🧱",cls:"wall",max:300},3:{name:"源",icon:"🔋",cls:"source",max:0},4:{name:"炮",icon:"🎯",cls:"cannon",max:0},5:{name:"灯",icon:"💡",cls:"lamp",max:0},6:{name:"家",icon:"🏠",cls:"home",max:500}};
@@ -398,7 +399,7 @@ function cannonDirectionForAI(cannon,player){
    const enemyHere=state.playerPositions[enemy]===index;
    if(enemyHere){
     targetIndex=index;targetTile=tile;reason="enemy-player";
-    score=tile&&tile.owner!==player?(tile.durability<=100?1200:700-tile.durability):1000;
+    score=1800+(tile&&tile.owner!==player?Math.max(0,500-(tile.durability||0)):0);
     break;
    }
    if(tile){
@@ -433,7 +434,7 @@ async function runComputerTurn(){
    state.cannonOrders={};
    cannons.forEach(c=>{
     const choice=cannonDirectionForAI(c,player);
-    const threshold=level===1?950:level===2?500:level===3?250:level===4?180:100;
+    const threshold=level===1?1800:level===2?900:level===3?500:level===4?250:100;
     if(choice.score>=threshold)state.cannonOrders[c.id]=choice.direction;
    });
    if(Object.keys(state.cannonOrders).length){const before=state.history.length;await fireSalvo();if(state.history.length>before||state.gameOver)return;}
@@ -690,6 +691,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
