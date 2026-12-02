@@ -185,6 +185,7 @@ button{cursor:pointer}
 
 
 
+
 (function(){
 "use strict";
 const TYPES={1:{name:"路",icon:"🛣️",cls:"road",max:0},2:{name:"墙",icon:"🧱",cls:"wall",max:300},3:{name:"源",icon:"🔋",cls:"source",max:0},4:{name:"炮",icon:"🎯",cls:"cannon",max:0},5:{name:"灯",icon:"💡",cls:"lamp",max:0},6:{name:"家",icon:"🏠",cls:"home",max:500}};
@@ -310,7 +311,7 @@ function enemyCannonThreats(player){
  }
  return threats;
 }
-function dangerAfterAction(){const next=(state.timeMinutes+Math.round(state.config.stepHours*80))%1440,hour=Math.floor(next/40);return hour<6||hour>=30;}
+function dangerAfterAction(){const next=(state.timeMinutes+Math.round(state.config.stepHours*40))%1440,hour=Math.floor(next/40);return hour<6||hour>=30;}
 function defensiveWallCell(player){
  const pos=state.playerPositions[player];
  if(!enemyCannonThreats(player).has(pos)||!state.config.tiles.includes(2)||coins(player)<COST[2])return null;
@@ -333,10 +334,10 @@ function defensiveLampCell(player){
  const covered=candidates.filter(i=>Math.max(Math.abs(i%state.config.cols-pos%state.config.cols),Math.abs(Math.floor(i/state.config.cols)-Math.floor(pos/state.config.cols)))<=2);
  return covered.find(i=>!threats.has(i))??null;
 }
-function chooseCannonBuildCell(player,candidates){
- const threats=enemyCannonThreats(player);
+function chooseCannonBuildCell(player,candidates,routeCells){
+ const threats=enemyCannonThreats(player),avoid=routeCells||new Set();
  const valid=candidates.filter(i=>near(i,false).some(n=>typeAt(n)===3)&&!threats.has(i)).map(i=>({i,choice:cannonDirectionForAI({position:i},player)})).filter(x=>x.choice.score>=600);
- valid.sort((a,b)=>b.choice.score-a.choice.score);
+ valid.sort((a,b)=>Number(avoid.has(a.i))-Number(avoid.has(b.i))||b.choice.score-a.choice.score);
  return valid.length?valid[0].i:null;
 }
 function computerSafeAt(index,player){
@@ -383,14 +384,54 @@ function chooseComputerDemolition(player,moveOptions){
  candidates.sort((x,y)=>(Number(y.clearsShot)*3+Number(y.opensRoute))-(Number(x.clearsShot)*3+Number(x.opensRoute)));
  return candidates.length?candidates[0].tile:null;
 }
+function findStrategicPath(start,goal,player){
+ const total=state.config.cols*state.config.rows;
+ if(start===null||goal===null||start<0||goal<0||start>=total||goal>=total)return null;
+ if(start===goal)return [start];
+ const dist=Array(total).fill(Infinity),prev=Array(total).fill(-1),used=Array(total).fill(false);
+ const threats=enemyCannonThreats(player);
+ const nextMinutes=(state.timeMinutes+Math.round(state.config.stepHours*40))%1440;
+ const nextHour=Math.floor(nextMinutes/40),darkAfter=nextHour<6||nextHour>=30;
+ const recent=state.history.filter(h=>h.player===player&&Number.isInteger(h.to)).slice(0,8);
+ dist[start]=0;
+ for(let step=0;step<total;step++){
+  let current=-1,best=Infinity;
+  for(let i=0;i<total;i++)if(!used[i]&&dist[i]<best){best=dist[i];current=i;}
+  if(current<0||current===goal)break;
+  used[current]=true;
+  for(const next of near(current,false)){
+   const tile=tileAt(next);
+   if(tile&&!walkable(next))continue;
+   if(!tile&&(!state.config.tiles.includes(1)||coins(player)<COST[1]))continue;
+   if(darkAfter&&!isIlluminated(next))continue;
+   let cost=walkable(next)?1:2.25;
+   if(threats.has(next))cost+=2.4;
+   if(recent[0]&&recent[0].from===next)cost+=2.2;
+   const visits=recent.filter(h=>h.to===next).length;
+   cost+=Math.min(2,visits)*0.65;
+   const alt=dist[current]+cost;
+   if(alt<dist[next]){dist[next]=alt;prev[next]=current;}
+  }
+ }
+ if(!Number.isFinite(dist[goal]))return null;
+ const path=[];let at=goal;
+ while(at!==-1){path.push(at);if(at===start)break;at=prev[at];}
+ if(path[path.length-1]!==start)return null;
+ return path.reverse();
+}
 function chooseComputerMove(player,level,moves,target){
  if(!moves.length)return null;
+ const current=state.playerPositions[player],route=findStrategicPath(current,target,player);
+ if(route&&route.length>1&&moves.includes(route[1]))return route[1];
  const threats=enemyCannonThreats(player),safe=moves.filter(i=>computerSafeAt(i,player));
- let pool=safe.length?safe:moves;
- if(safe.length)pool=pool.filter(i=>!threats.has(i));
- if(level===1&&safe.length===0)return moves[Math.floor(Math.random()*moves.length)];
- const recent=state.history.filter(h=>h.player===player&&h.to!==undefined).slice(0,4).map(h=>h.to);
- const scored=pool.map(i=>({i,score:manhattan(i,target)+(threats.has(i)?(level===1?0:level===2?3:1000):0)+(recent.includes(i)?(level>=4?8:level===3?3:1):0)})).sort((x,y)=>x.score-y.score);
+ const pool=safe.length?safe:moves;
+ const recent=state.history.filter(h=>h.player===player&&Number.isInteger(h.to)).slice(0,8);
+ const scored=pool.map(i=>{
+  const repeats=recent.filter(h=>h.to===i).length;
+  const reverse=recent[0]&&recent[0].from===i?1:0;
+  const threat=threats.has(i)?(safe.length?100:level>=3?18:6):0;
+  return {i,score:manhattan(i,target)*10+repeats*16+reverse*35+threat};
+ }).sort((x,y)=>x.score-y.score);
  const count=level===1?scored.length:level===2?Math.max(1,Math.ceil(scored.length*.75)):level===3?Math.min(2,scored.length):1;
  return scored[Math.floor(Math.random()*count)].i;
 }
@@ -459,6 +500,7 @@ async function runComputerTurn(){
    if(escape!==null){movePlayer(player,escape);return;}
   }
   const empty=near(from,true).filter(i=>!tileAt(i)&&!["Y","D"].some(p=>state.playerPositions[p]===i));
+  const routeBeforeBuild=findStrategicPath(from,target,player),routeCells=new Set(routeBeforeBuild?routeBeforeBuild.slice(1,4):[]);
   const adjacent=near(from,true).map(i=>tileAt(i)).filter(Boolean);
   const hasSource=adjacent.some(t=>t.type===3)||state.terrainPieces.some(t=>t.type===3&&near(t.position,false).includes(from));
   const hasCannon=usableCannons(player).length>0;
@@ -470,23 +512,26 @@ async function runComputerTurn(){
    else if(hasSource&&!hasCannon&&state.config.tiles.includes(4)&&coins(player)>=COST[4])buildType=4;
    else if(level>=3&&hasSource&&state.config.tiles.includes(5)&&coins(player)>=COST[5]&&!adjacent.some(t=>t.type===5))buildType=5;
    else if(level>=4&&state.config.tiles.includes(2)&&coins(player)>=COST[2]&&adjacent.length===0)buildType=2;
-   else if(state.config.tiles.includes(1)&&coins(player)>=COST[1]&&moves.length===0)buildType=1;
+
   }
   if(buildType!==null){
    let candidates=buildType===1?near(from,false).filter(i=>!tileAt(i)&&!enemyCannonThreats(player).has(i)):empty.slice();
-   if(buildType===3)candidates.sort((x,y)=>manhattan(x,target)-manhattan(y,target));
-   else if(buildType===4)candidates=[chooseCannonBuildCell(player,candidates)].filter(i=>i!==null);
-   else if(buildType===5)candidates=candidates.filter(i=>near(i,false).some(n=>typeAt(n)===3)&&!enemyCannonThreats(player).has(i));
+   if(buildType===3)candidates.sort((x,y)=>Number(routeCells.has(x))-Number(routeCells.has(y))||manhattan(x,target)-manhattan(y,target));
+   else if(buildType===4)candidates=[chooseCannonBuildCell(player,candidates,routeCells)].filter(i=>i!==null);
+   else if(buildType===5){candidates=candidates.filter(i=>near(i,false).some(n=>typeAt(n)===3)&&!enemyCannonThreats(player).has(i));candidates.sort((x,y)=>Number(routeCells.has(x))-Number(routeCells.has(y)));}
    if(candidates.length){const before=state.history.length;buyPiece(player,buildType,candidates[0]);if(state.history.length>before)return;}
+  }
+  const route=findStrategicPath(from,target,player);
+  if(route&&route.length>1){
+   const next=route[1],before=state.history.length;
+   if(walkable(next)){movePlayer(player,next);if(state.history.length>before)return;}
+   else if(!tileAt(next)&&state.config.tiles.includes(1)&&coins(player)>=COST[1]){
+    buyPiece(player,1,next);if(state.history.length>before)return;
+   }
   }
   moves=near(from,false).filter(i=>walkable(i));
   const chosen=chooseComputerMove(player,level,moves,target);
   if(chosen!==null){const before=state.history.length;movePlayer(player,chosen);if(state.history.length>before)return;}
-  if(empty.length&&state.config.tiles.includes(1)&&coins(player)>=COST[1]){
-   const roadCandidates=near(from,false).filter(i=>!tileAt(i)&&!enemyCannonThreats(player).has(i));
-   const candidate=roadCandidates.sort((x,y)=>manhattan(x,target)-manhattan(y,target))[0];
-   if(candidate!==undefined){const before=state.history.length;buyPiece(player,1,candidate);if(state.history.length>before)return;}
-  }
   state.aiPasses++;state.selectedPiece=null;msg(player+" 电脑本回合没有可执行行动，跳过。","warn");finishTurn(player,"跳过回合（无可执行行动）");
  }finally{
   state.computerBusy=false;
@@ -498,11 +543,11 @@ function scheduleComputerTurn(){
  setTimeout(()=>runComputerTurn(),250);
 }
 
-function finishTurn(p,action){
+function finishTurn(p,action,details){
  let total=state.timeMinutes+Math.round(state.config.stepHours*40),cycles=Math.floor(total/1440);
  state.timeMinutes=total%1440;state.timeCycles+=cycles;
  if(isDarkDangerTime()&&!isIlluminated(state.playerPositions[p])){loseByDarkness(p);return;}
- state.aiPasses=0;state.history.unshift({player:p,action,time:clock(state.timeMinutes),cycle:state.timeCycles});
+ state.aiPasses=0;const record={player:p,action,time:clock(state.timeMinutes),cycle:state.timeCycles};if(details)Object.assign(record,details);state.history.unshift(record);
  state.selectedPiece=null;state.aimingCannonId=null;state.currentTurn=p==="Y"?"D":"Y";
  msg(p+" 完成"+action+"。"+(cycles?"36 小时周期已循环。":"")+"现在轮到 "+state.currentTurn+"。","good");render();scheduleComputerTurn();
 }
@@ -520,7 +565,7 @@ function movePlayer(p,index){
  let from=state.playerPositions[p];if(p!==state.currentTurn)return;
  if(!near(from,false).includes(index)){msg("只能上下左右移动一格。","warn");return;}
  if(!walkable(index)){msg("只能移动到路或家上。","warn");return;}
- state.playerPositions[p]=index;finishTurn(p,"移动");
+ state.playerPositions[p]=index;finishTurn(p,"移动",{from,to:index});
 }
 function buyPiece(p,type,index){
  if(state.phase!==3||state.gameOver||state.actionLocked)return;
@@ -706,6 +751,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
