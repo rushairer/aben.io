@@ -158,11 +158,28 @@ button{cursor:pointer}
 
 .board-actions{display:flex;flex-wrap:wrap;gap:9px;align-items:center;padding:10px 12px;margin-bottom:12px;border-bottom:1px solid #34495a}
 .board-actions .button{min-width:145px}
-.cell.public-piece{background:transparent!important;border-color:transparent!important}.cell-stamp.public-piece{background:transparent!important;border-color:transparent!important;box-shadow:none!important}</style>
+.cell.public-piece{background:transparent!important;border-color:transparent!important}.cell-stamp.public-piece{background:transparent!important;border-color:transparent!important;box-shadow:none!important}
+/* Team color fill: public white, Y blue, D red; remove piece outlines. */
+.cell.owner-y,.cell.owner-d,.cell.public-piece{border:0!important;outline:none}
+.cell.owner-y{background:#2788e8!important;color:#fff}
+.cell.owner-d{background:#df4b4b!important;color:#fff}
+.cell.public-piece{background:#f2f5f8!important;color:#17212b}
+.cell-stamp.owner-y,.cell-stamp.owner-d,.cell-stamp.public-piece{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important}
+.cell.owner-y .cell-name,.cell.owner-d .cell-name{color:#fff;text-shadow:0 1px 2px #0008}
+.cell.public-piece .cell-name{color:#17212b;text-shadow:none}
+.cell.public-piece .durability-wrap small{color:#17212b}
+.player-token.y{background:#2788e8!important;border:0!important;color:#fff}
+.player-token.d{background:#df4b4b!important;border:0!important;color:#fff}
+.player-chip.y{background:#2788e8!important;color:#fff}
+.player-chip.d{background:#df4b4b!important;color:#fff;border:0}
+.notation-record{min-height:90px;max-height:240px;overflow:auto;margin:0;padding:12px;border:1px solid #2b3b4c;border-radius:11px;background:#0c1721;color:#e7f0f7;font:12px/1.8 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+
+</style>
 </head>
 <body>
 <div id="app"></div>
 <script>
+
 
 
 
@@ -192,8 +209,21 @@ button{cursor:pointer}
 const TYPES={1:{name:"路",icon:"🛣️",cls:"road",max:0},2:{name:"墙",icon:"🧱",cls:"wall",max:300},3:{name:"源",icon:"🔋",cls:"source",max:0},4:{name:"炮",icon:"🎯",cls:"cannon",max:0},5:{name:"灯",icon:"💡",cls:"lamp",max:0},6:{name:"家",icon:"🏠",cls:"home",max:500}};
 const COST={1:100,2:100,3:400,4:250,5:50,6:600};
 const DIRS=[["nw","↖",-1,-1],["n","↑",0,-1],["ne","↗",1,-1],["w","←",-1,0],["e","→",1,0],["sw","↙",-1,1],["s","↓",0,1],["se","↘",1,1]];
+function notationCoordinate(index){return (Math.floor(index/state.config.cols)+1)+","+(index%state.config.cols+1);}
+function recordNotation(player,move){
+ if(state.phase!==3||!move)return;
+ const step=state.notation.length+1;let line="";
+ if(move.kind==="move")line=step+"."+player+notationCoordinate(move.position)+";";
+ else if(move.kind==="place")line=step+"."+player+notationCoordinate(move.position)+TYPES[move.pieceType].name+";";
+ else if(move.kind==="demolish")line=step+"."+player+notationCoordinate(move.position)+"x;";
+ else if(move.kind==="cannon"){
+  const nums={ne:1,e:2,se:3,s:4,sw:5,w:6,nw:7,n:8};
+  line=(move.shots||[]).map((shot,i)=>(i===0?step+"."+player:"")+notationCoordinate(shot.position)+"炮"+(nums[shot.direction]||8)+";").join("");
+ }
+ if(line)state.notation.push(line);
+}
 const root=document.getElementById("app");
-const state={phase:1,config:{cols:8,rows:6,coinsY:1000,coinsD:1000,stepHours:1,startHour:0,startMinute:0,tiles:[1,2,3,4,5,6],controlY:"human",controlD:"human",difficultyY:3,difficultyD:3},terrainPieces:[],nextTerrainId:1,playerPositions:{Y:null,D:null},placementSide:"Y",selectedPiece:null,currentTurn:"Y",timeMinutes:0,timeCycles:0,history:[],gameOver:false,winner:null,endMessage:"",message:"",messageKind:"",aimingCannonId:null,projectilePositions:[],cannonOrders:{},actionLocked:false,computerBusy:false,aiPasses:0};
+const state={phase:1,config:{cols:8,rows:6,coinsY:1000,coinsD:1000,stepHours:1,startHour:0,startMinute:0,tiles:[1,2,3,4,5,6],controlY:"human",controlD:"human",difficultyY:3,difficultyD:3},terrainPieces:[],nextTerrainId:1,playerPositions:{Y:null,D:null},placementSide:"Y",selectedPiece:null,currentTurn:"Y",timeMinutes:0,timeCycles:0,history:[],notation:[],gameOver:false,winner:null,endMessage:"",message:"",messageKind:"",aimingCannonId:null,projectilePositions:[],cannonOrders:{},actionLocked:false,computerBusy:false,aiPasses:0};
 let drag=null,ghost=null;
 function fmt(n){return Math.round(n).toLocaleString("zh-CN");}
 function clock(n){return String(Math.floor(n/40)).padStart(2,"0")+":"+String(n%40).padStart(2,"0");}
@@ -328,13 +358,48 @@ function defensiveWallCell(player){
  }
  return null;
 }
-function defensiveLampCell(player){
- if(!dangerAfterAction()||isIlluminated(state.playerPositions[player])||!state.config.tiles.includes(5)||coins(player)<COST[5])return null;
- const pos=state.playerPositions[player],threats=enemyCannonThreats(player),enemy=player==="Y"?"D":"Y";
- const route=findStrategicPath(pos,state.playerPositions[enemy],player),routeCells=new Set(route?route.slice(1,4):[]);
- const candidates=near(pos,true).filter(i=>!tileAt(i)&&!["Y","D"].some(p=>state.playerPositions[p]===i)&&near(i,false).some(n=>typeAt(n)===3));
- const covered=candidates.filter(i=>Math.max(Math.abs(i%state.config.cols-pos%state.config.cols),Math.abs(Math.floor(i/state.config.cols)-Math.floor(pos/state.config.cols)))<=2);
- return covered.find(i=>!threats.has(i)&&!routeCells.has(i))??null;
+function dangerAtMinutes(minutes){const hour=Math.floor(((minutes%1440)+1440)%1440/40);return hour<6||hour>=30;}
+function nightPreparationWindow(){if(isNightTime())return true;const step=Math.round(state.config.stepHours*40);if(step<=0)return false;const untilNight=(27*40-state.timeMinutes)/40;return untilNight>=0&&untilNight<=Math.max(3,state.config.stepHours*3);}
+function ownTurnsUntilDanger(player){const step=Math.round(state.config.stepHours*40);if(step<=0)return Infinity;let minute=state.timeMinutes,actor=state.currentTurn,own=0;for(let n=0;n<80;n++){minute=(minute+step)%1440;if(actor===player){own++;if(dangerAtMinutes(minute))return own;}actor=actor==="Y"?"D":"Y";}return Infinity;}
+function lampPlacementCells(player){
+ const pos=state.playerPositions[player],threats=enemyCannonThreats(player),enemy=player==="Y"?"D":"Y",route=findStrategicPath(pos,state.playerPositions[enemy],player),routeCells=new Set(route?route.slice(1,4):[]);
+ return near(pos,true).filter(i=>!tileAt(i)&&!["Y","D"].some(p=>state.playerPositions[p]===i)&&!threats.has(i)&&near(i,false).some(n=>typeAt(n)===3)).sort((a,b)=>Number(routeCells.has(a))-Number(routeCells.has(b)));
+}
+function sourceCellForExistingLamp(player){
+ const pos=state.playerPositions[player],threats=enemyCannonThreats(player);
+ for(const lamp of state.terrainPieces.filter(t=>t.type===5&&t.owner===player&&!isLampActivated(t)))for(const i of near(pos,true))
+  if(!tileAt(i)&&!["Y","D"].some(p=>state.playerPositions[p]===i)&&!threats.has(i)&&near(lamp.position,false).includes(i))return i;
+ return null;
+}
+function chooseLampOpeningDemolition(player){
+ const pos=state.playerPositions[player],scored=[];
+ for(const tile of near(pos,true).map(i=>tileAt(i)).filter(t=>t&&t.owner===player)){
+  if(tile.type===3||tile.type===6||(tile.type===5&&isLampActivated(tile)))continue;
+  if(tile.type===4&&cannonDirectionForAI(tile,player).score>=450)continue;
+  if(tileBlocksOwnCannonShot(tile,player))continue;
+  const original=state.terrainPieces;state.terrainPieces=original.filter(t=>t.id!==tile.id);
+  const exposed=enemyCannonThreats(player).has(pos);
+  const slot=near(pos,true).includes(tile.position)&&near(tile.position,false).some(i=>typeAt(i)===3)&&!enemyCannonThreats(player).has(tile.position);
+  state.terrainPieces=original;
+  if(exposed||!slot)continue;
+  scored.push({tile,priority:tile.type===4?0:tile.type===5?1:tile.type===2?2:tile.type===1?3:4});
+ }
+ scored.sort((a,b)=>a.priority-b.priority);return scored[0]?.tile||null;
+}
+function chooseLampPreparationPlan(player){
+ const pos=state.playerPositions[player];
+ if(isIlluminated(pos)||!nightPreparationWindow()||!state.config.tiles.includes(5)||coins(player)<COST[5])return null;
+ const direct=lampPlacementCells(player);if(direct.length)return {kind:"lamp",index:direct[0]};
+ const source=sourceCellForExistingLamp(player);if(source!==null&&state.config.tiles.includes(3)&&coins(player)>=COST[3])return {kind:"source",index:source};
+ if(ownTurnsUntilDanger(player)>=2&&state.config.tiles.includes(3)&&coins(player)>=COST[3]+COST[5]){
+  const ring=near(pos,true),threats=enemyCannonThreats(player),pairs=[];
+  for(const sourceIndex of ring)if(!tileAt(sourceIndex)&&!["Y","D"].some(p=>state.playerPositions[p]===sourceIndex)&&!threats.has(sourceIndex))
+   for(const lampIndex of ring)if(sourceIndex!==lampIndex&&!tileAt(lampIndex)&&!["Y","D"].some(p=>state.playerPositions[p]===lampIndex)&&!threats.has(lampIndex)&&near(lampIndex,false).includes(sourceIndex))
+    pairs.push({index:sourceIndex,score:manhattan(lampIndex,state.playerPositions[player==="Y"?"D":"Y"])});
+  pairs.sort((a,b)=>a.score-b.score);if(pairs.length)return {kind:"source-pair",index:pairs[0].index};
+ }
+ if(ownTurnsUntilDanger(player)>=2){const tile=chooseLampOpeningDemolition(player);if(tile)return {kind:"demolish-for-lamp",index:tile.position};}
+ return null;
 }
 function chooseCannonBuildCell(player,candidates,routeCells){
  const threats=enemyCannonThreats(player),avoid=routeCells||new Set();
@@ -481,74 +546,70 @@ function cannonDirectionForAI(cannon,player){
  choices.sort((a,b)=>b.score-a.score);
  return choices[0]||{direction:"n",score:0,targetIndex:null,targetTile:null,reason:"no-target"};
 }
+function chooseComputerBreakoutDemolition(player){
+ const from=state.playerPositions[player],target=state.playerPositions[player==="Y"?"D":"Y"];
+ if(near(from,false).some(i=>walkable(i)&&computerSafeAt(i,player)))return null;
+ const currentPath=findStrategicPath(from,target,player);if(currentPath&&currentPath.length>1)return null;
+ const scored=[];
+ for(const tile of near(from,true).map(i=>tileAt(i)).filter(t=>t&&t.owner===player)){
+  if(tile.type===3||tile.type===6||(tile.type===5&&isLampActivated(tile)&&isIlluminated(from)))continue;
+  if(tile.type===4&&cannonDirectionForAI(tile,player).score>=450)continue;
+  if(tileBlocksOwnCannonShot(tile,player))continue;
+  const original=state.terrainPieces;state.terrainPieces=original.filter(t=>t.id!==tile.id);
+  const exposed=enemyCannonThreats(player).has(from),stillLit=isIlluminated(from),threats=enemyCannonThreats(player);
+  const opens=near(from,false).some(i=>!tileAt(i)&&!threats.has(i)&&coins(player)>=COST[1]);
+  const route=findStrategicPath(from,target,player);
+  state.terrainPieces=original;
+  if(exposed||(isIlluminated(from)&&!stillLit)||(!opens&&!(route&&route.length>1)))continue;
+  scored.push({tile,priority:tile.type===5?0:tile.type===4?1:tile.type===2?2:tile.type===1?3:4});
+ }
+ scored.sort((a,b)=>a.priority-b.priority);return scored[0]?.tile||null;
+}
 async function runComputerTurn(){
  if(state.phase!==3||state.gameOver||state.actionLocked||state.computerBusy||!isComputer(state.currentTurn))return;
  const player=state.currentTurn,level=difficulty(player),enemy=player==="Y"?"D":"Y";
- state.computerBusy=true;msg(player+" 电脑（"+level+" · "+["菜鸟","简单","普通","困难","极难"][level-1]+"）分析战场…","");render();
- await wait(350);
+ state.computerBusy=true;msg(player+" 电脑（"+level+" · "+["菜鸟","简单","普通","困难","极难"][level-1]+"）分析战场…","");render();await wait(350);
  if(state.gameOver||state.phase!==3){state.computerBusy=false;return;}
  try{
   const from=state.playerPositions[player],target=state.playerPositions[enemy];
-  let moves=near(from,false).filter(i=>walkable(i));
-  const safeMoves=moves.filter(i=>computerSafeAt(i,player));
+  let moves=near(from,false).filter(i=>walkable(i)),safeMoves=moves.filter(i=>computerSafeAt(i,player));
   const threatened=enemyCannonThreats(player).has(from);
-  if(threatened){const wallCell=defensiveWallCell(player);if(wallCell!==null){const before=state.history.length;buyPiece(player,2,wallCell);if(state.history.length>before)return;}}
-  const lampCell=defensiveLampCell(player);
-  if(lampCell!==null){const before=state.history.length;buyPiece(player,5,lampCell);if(state.history.length>before)return;}
+  if(threatened){const wall=defensiveWallCell(player);if(wall!==null){const before=state.history.length;buyPiece(player,2,wall);if(state.history.length>before)return;}}
+  const lamp=chooseLampPreparationPlan(player);
+  if(lamp){
+   if(lamp.kind==="lamp"||lamp.kind==="source"||lamp.kind==="source-pair"){const before=state.history.length;buyPiece(player,lamp.kind==="lamp"?5:3,lamp.index);if(state.history.length>before)return;}
+   else if(lamp.kind==="demolish-for-lamp"){const before=state.history.length;demolish(player,lamp.index);if(state.history.length>before)return;}
+  }
   const cannons=usableCannons(player);
   if(cannons.length){
    state.cannonOrders={};
-   cannons.forEach(c=>{
-    const choice=cannonDirectionForAI(c,player);
-    const threshold=level===1?1800:level===2?900:level===3?600:level===4?500:450;
-    if(choice.score>=threshold)state.cannonOrders[c.id]=choice.direction;
-   });
+   cannons.forEach(c=>{const choice=cannonDirectionForAI(c,player),threshold=level===1?1800:level===2?900:level===3?600:level===4?500:450;if(choice.score>=threshold)state.cannonOrders[c.id]=choice.direction;});
    if(Object.keys(state.cannonOrders).length){const before=state.history.length;await fireSalvo();if(state.history.length>before||state.gameOver)return;}
   }
   const demolition=chooseComputerDemolition(player,moves);
   if(demolition){const before=state.history.length;demolish(player,demolition.position);if(state.history.length>before)return;}
-  if(threatened&&safeMoves.length){
-   const escape=chooseComputerMove(player,level,safeMoves,target);
-   if(escape!==null){movePlayer(player,escape);return;}
-  }
+  if(threatened&&safeMoves.length){const escape=chooseComputerMove(player,level,safeMoves,target);if(escape!==null){movePlayer(player,escape);return;}}
   const empty=near(from,true).filter(i=>!tileAt(i)&&!["Y","D"].some(p=>state.playerPositions[p]===i));
   const routeBeforeBuild=findStrategicPath(from,target,player),routeCells=new Set(routeBeforeBuild?routeBeforeBuild.slice(1,4):[]);
-  const adjacent=near(from,true).map(i=>tileAt(i)).filter(Boolean);
-  const hasSource=adjacent.some(t=>t.type===3)||state.terrainPieces.some(t=>t.type===3&&near(t.position,false).includes(from));
-  const hasCannon=usableCannons(player).length>0;
-  const inDanger=dangerAfterAction()&&!isIlluminated(from);
+  const adjacent=near(from,true).map(i=>tileAt(i)).filter(Boolean),hasSource=adjacent.some(t=>t.type===3),hasCannon=usableCannons(player).length>0;
   let buildType=null;
-  if(level>=2&&empty.length){
-   if(inDanger&&state.config.tiles.includes(5)&&coins(player)>=COST[5]&&!adjacent.some(t=>t.type===5))buildType=5;
-   else if(!hasSource&&state.config.tiles.includes(3)&&coins(player)>=COST[3])buildType=3;
-   else if(hasSource&&!hasCannon&&state.config.tiles.includes(4)&&coins(player)>=COST[4])buildType=4;
-   else if(level>=3&&hasSource&&state.config.tiles.includes(5)&&coins(player)>=COST[5]&&!adjacent.some(t=>t.type===5))buildType=5;
-
-
-  }
+  if(level>=2&&empty.length){if(!hasSource&&state.config.tiles.includes(3)&&coins(player)>=COST[3])buildType=3;else if(hasSource&&!hasCannon&&state.config.tiles.includes(4)&&coins(player)>=COST[4])buildType=4;}
   if(buildType!==null){
-   let candidates=buildType===1?near(from,false).filter(i=>!tileAt(i)&&!enemyCannonThreats(player).has(i)):empty.slice();
+   let candidates=empty.slice();
    if(buildType===3){candidates=candidates.filter(i=>!enemyCannonThreats(player).has(i)&&!routeCells.has(i));candidates.sort((x,y)=>manhattan(x,target)-manhattan(y,target));}
    else if(buildType===4)candidates=[chooseCannonBuildCell(player,candidates,routeCells)].filter(i=>i!==null);
-   else if(buildType===5){candidates=candidates.filter(i=>near(i,false).some(n=>typeAt(n)===3)&&!enemyCannonThreats(player).has(i)&&!routeCells.has(i));}
    if(candidates.length){const before=state.history.length;buyPiece(player,buildType,candidates[0]);if(state.history.length>before)return;}
   }
   const route=findStrategicPath(from,target,player);
-  if(route&&route.length>1){
-   const next=route[1],before=state.history.length;
-   if(walkable(next)){movePlayer(player,next);if(state.history.length>before)return;}
-   else if(!tileAt(next)&&state.config.tiles.includes(1)&&coins(player)>=COST[1]){
-    buyPiece(player,1,next);if(state.history.length>before)return;
-   }
-  }
-  moves=near(from,false).filter(i=>walkable(i));
-  const chosen=chooseComputerMove(player,level,moves,target);
+  if(route&&route.length>1){const next=route[1],before=state.history.length;if(walkable(next)){movePlayer(player,next);if(state.history.length>before)return;}else if(!tileAt(next)&&state.config.tiles.includes(1)&&coins(player)>=COST[1]){buyPiece(player,1,next);if(state.history.length>before)return;}}
+  moves=near(from,false).filter(i=>walkable(i));const chosen=chooseComputerMove(player,level,moves,target);
   if(chosen!==null){const before=state.history.length;movePlayer(player,chosen);if(state.history.length>before)return;}
-  state.aiPasses++;state.selectedPiece=null;msg(player+" 电脑本回合没有可执行行动，跳过。","warn");finishTurn(player,"跳过回合（无可执行行动）");
- }finally{
-  state.computerBusy=false;
-  if(state.phase===3&&!state.gameOver&&isComputer(state.currentTurn)&&state.aiPasses<2)scheduleComputerTurn();
- }
+  const breakoutTile=chooseComputerBreakoutDemolition(player);
+  if(breakoutTile){const before=state.history.length;demolish(player,breakoutTile.position);if(state.history.length>before)return;}
+  const threats=enemyCannonThreats(player),road=near(from,false).filter(i=>!tileAt(i)&&!threats.has(i)&&coins(player)>=COST[1]).sort((x,y)=>manhattan(x,target)-manhattan(y,target))[0];
+  if(road!==undefined){const before=state.history.length;buyPiece(player,1,road);if(state.history.length>before)return;}
+  state.aiPasses++;state.selectedPiece=null;msg(player+" 电脑本回合没有安全路线或可执行行动，跳过。","warn");finishTurn(player,"跳过回合（无安全路线）");
+ }finally{state.computerBusy=false;if(state.phase===3&&!state.gameOver&&isComputer(state.currentTurn)&&state.aiPasses<2)scheduleComputerTurn();}
 }
 function scheduleComputerTurn(){
  if(state.phase!==3||state.gameOver||state.actionLocked||state.computerBusy||!isComputer(state.currentTurn))return;
@@ -569,7 +630,7 @@ function demolish(p,index){
  if(!t){msg("目标格没有地形棋子。","warn");render();return;}
  if(["Y","D"].some(x=>state.playerPositions[x]===index)){msg("玩家所在格不能直接拆除。","warn");render();return;}
  state.terrainPieces=state.terrainPieces.filter(x=>x.id!==t.id);state.selectedPiece=null;
- if(state.phase===3){let refund=Math.floor(COST[t.type]*0.6);setCoins(p,coins(p)+refund);finishTurn(p,"拆除"+TYPES[t.type].name+"（返还"+refund+"金币）");}
+ if(state.phase===3){recordNotation(p,{kind:"demolish",position:index});let refund=Math.floor(COST[t.type]*0.6);setCoins(p,coins(p)+refund);finishTurn(p,"拆除"+TYPES[t.type].name+"（返还"+refund+"金币）");}
  else{msg(p+" 方拆除了"+TYPES[t.type].name+"，不返还金币。","good");render();}
 }
 function movePlayer(p,index){
@@ -578,7 +639,7 @@ function movePlayer(p,index){
  if(!near(from,false).includes(index)){msg("只能上下左右移动一格。","warn");return;}
  if(!walkable(index)){msg("只能移动到路或家上。","warn");return;}
  const enemy=p==="Y"?"D":"Y";if(state.playerPositions[enemy]===index){msg("不能移动到对方所在格。","warn");return;}
- state.playerPositions[p]=index;finishTurn(p,"移动",{from,to:index});
+ state.playerPositions[p]=index;recordNotation(p,{kind:"move",position:index});finishTurn(p,"移动",{from,to:index});
 }
 function buyPiece(p,type,index){
  if(state.phase!==3||state.gameOver||state.actionLocked)return;
@@ -586,7 +647,7 @@ function buyPiece(p,type,index){
  if(!near(state.playerPositions[p],true).includes(index)){msg("只能在当前玩家周围八格内放置。","warn");render();return;}
  if(tileAt(index)||["Y","D"].some(side=>state.playerPositions[side]===index)){msg("目标格已有棋子或玩家，不能放置。","warn");render();return;}
  if(coins(p)<COST[type]){msg("金币不足，需要 "+COST[type]+" 金币。","warn");render();return;}
- setCoins(p,coins(p)-COST[type]);terrain(type,index,p);finishTurn(p,"购买并放置"+TYPES[type].name);
+ setCoins(p,coins(p)-COST[type]);terrain(type,index,p);recordNotation(p,{kind:"place",position:index,pieceType:type});finishTurn(p,"购买并放置"+TYPES[type].name);
 }
 function cannonActive(c){return near(c.position,false).some(i=>typeAt(i)===3);}
 function usableCannons(p){let pos=state.playerPositions[p];if(pos===null)return [];return state.terrainPieces.filter(t=>t.type===4&&t.owner===p&&cannonActive(t)&&near(t.position,true).includes(pos));}
@@ -603,6 +664,8 @@ async function fireSalvo(){
  const cannons=usableCannons(shooter).filter(c=>state.cannonOrders[c.id]);
  if(!cannons.length){msg("请先为至少一门激活炮选择发射方向。","warn");render();return;}
  state.actionLocked=true;state.selectedPiece=null;state.aimingCannonId=null;
+ const shots=cannons.map(c=>({position:c.position,direction:state.cannonOrders[c.id]}));
+ recordNotation(shooter,{kind:"cannon",shots});
  const projectiles=cannons.map(c=>{
   const dir=DIRS.find(d=>d[0]===state.cannonOrders[c.id]);
   return {cannonId:c.id,x:c.position%state.config.cols,y:Math.floor(c.position/state.config.cols),dx:dir[2],dy:dir[3],active:true,result:"炮弹飞出棋盘"};
@@ -661,13 +724,13 @@ function selectPiece(id){
 function startGame(){
  if(!playersReady()){msg("Y、D 必须各自位于路或家上。","warn");render();return;}
  state.phase=3;state.currentTurn="Y";state.timeMinutes=state.config.startHour*40+state.config.startMinute;state.timeCycles=0;
- state.history=[];state.gameOver=false;state.winner=null;state.endMessage="";state.selectedPiece=null;state.aimingCannonId=null;state.cannonOrders={};state.computerBusy=false;state.aiPasses=0;
+ state.history=[];state.notation=[];state.gameOver=false;state.winner=null;state.endMessage="";state.selectedPiece=null;state.aimingCannonId=null;state.cannonOrders={};state.computerBusy=false;state.aiPasses=0;
  msg("游戏开始，Y 先手。每小时为40分钟。","good");render();scheduleComputerTurn();
 }
-function reset(){state.phase=1;state.selectedPiece=null;state.aimingCannonId=null;state.cannonOrders={};state.projectilePositions=[];state.actionLocked=false;state.computerBusy=false;state.aiPasses=0;state.gameOver=false;state.winner=null;state.endMessage="";state.history=[];state.playerPositions={Y:null,D:null};state.terrainPieces=[];state.nextTerrainId=1;state.currentTurn="Y";msg("","");render();}
+function reset(){state.phase=1;state.selectedPiece=null;state.aimingCannonId=null;state.cannonOrders={};state.projectilePositions=[];state.actionLocked=false;state.computerBusy=false;state.aiPasses=0;state.gameOver=false;state.winner=null;state.endMessage="";state.history=[];state.notation=[];state.playerPositions={Y:null,D:null};state.terrainPieces=[];state.nextTerrainId=1;state.currentTurn="Y";msg("","");render();}
 function renderSteps(){return '<div class="stepper"><div class="step '+(state.phase===1?"active":state.phase>1?"done":"")+'"><span class="step-number">1</span><strong>设置阶段</strong></div><div class="step '+(state.phase===2?"active":state.phase>2?"done":"")+'"><span class="step-number">2</span><strong>摆棋阶段</strong></div><div class="step '+(state.phase===3?"active":"")+'"><span class="step-number">3</span><strong>走棋阶段</strong></div></div>';}
 function renderHeader(){
- let h='<header class="header"><div class="brand"><div class="brand-mark">路</div><div><h1>路墙源大战</h1><p>双人回合制棋盘 · 浏览器版</p></div></div><div class="version">WEB EDITION · V1.6.4</div></header>'+renderSteps();
+ let h='<header class="header"><div class="brand"><div class="brand-mark">路</div><div><h1>路墙源大战</h1><p>双人回合制棋盘 · 浏览器版</p></div></div><div class="version">WEB EDITION · V1.8.4</div></header>'+renderSteps();
  if(state.phase>1){let pct=state.phase===3?state.timeMinutes/1440*100:0;
  h+='<div class="scoreboard"><div class="score-card"><div class="score-side"><div class="player-chip y">Y</div><div><div class="score-label">Y 方金币</div><div class="score-value">'+fmt(state.config.coinsY)+'<span class="score-unit">金币</span></div></div></div><span class="score-unit">左上方</span></div><div class="timer-card"><div class="timer-label">GAME TIME</div><div class="timer-value">'+clock(state.timeMinutes)+'</div><div class="timer-sub">'+(state.phase===2?"初始时间":("第"+(state.timeCycles+1)+"轮 · 每小时40分钟 · 每步+"+state.config.stepHours+"小时"))+'</div><div class="progress-track"><div class="progress-fill" style="width:'+pct+'%"></div></div></div><div class="score-card right"><div class="score-side"><div class="player-chip d">D</div><div><div class="score-label">D 方金币</div><div class="score-value">'+fmt(state.config.coinsD)+'<span class="score-unit">金币</span></div></div></div><span class="score-unit">右上方</span></div></div>';
  }return h;
@@ -721,10 +784,10 @@ function renderStage3(){
  let readyCannons=usableCannons(p).filter(c=>state.cannonOrders[c.id]).length;
  let aim=usableCannons(p).length?'<div class="button-row"><button class="button ghost" data-action="clear-cannon-orders">清空方向</button></div>':"";
  return '<main class="play-layout"><aside class="panel side-panel"><div class="eyebrow">PHASE 03</div><h2 class="side-title">当前回合</h2><div class="turn-card '+(p==="D"?"d-turn":"")+'"><div class="turn-kicker">NOW PLAYING</div><div class="turn-main">'+p+' 方行动</div><div class="turn-detail">'+(p==="Y"?"蓝方":"红方")+(isComputer(p)?" · 电脑 · "+["菜鸟","简单","普通","困难","极难"][difficulty(p)-1]:" · 玩家")+'</div></div><h3 class="side-title">购买地形棋子</h3><div class="piece-list">'+buy+'</div><h3 class="side-title">已激活的炮（独立选择方向）</h3>'+(guns||'<span class="piece-desc">无可用炮。炮需与源正交相邻，玩家在炮周围八格内。</span>')+aim+'<div class="message '+state.messageKind+'">'+(state.message||"Y 先手。")+'</div><div class="button-row"><button class="button ghost" data-action="cancel-selection">取消选择</button><button class="button danger" data-action="reset-game">重新设置</button></div></aside>'+renderBoard()+
- '<aside class="panel side-panel right-panel"><div class="eyebrow">MATCH STATUS</div><h2 class="side-title">对局信息</h2><div class="rule-box"><strong>时间推进</strong><div style="font-size:24px;font-weight:950;color:#ffdfa0">'+clock(state.timeMinutes)+'</div><span style="font-size:11px;color:var(--muted)">已完成 '+state.timeCycles+' 轮 · 每小时40分钟</span><div class="mini-progress" style="margin-top:10px"><span style="width:'+(state.timeMinutes/1440*100)+'%"></span></div></div><div class="rule-box"><strong>棋子耐久 / 价格</strong><ul><li>路：0 / 100</li><li>墙：300 / 100</li><li>源：0 / 400</li><li>炮：0 / 250</li><li>灯：0 / 50</li><li>家：500 / 600</li></ul></div><div class="rule-box"><strong>炮击规则</strong><ul><li>炮与源上下左右相邻时激活</li><li>炮周围八格内的玩家可使用</li><li>炮弹八方向飞行，命中造成100伤害</li><li>摧毁敌方棋子返还原价20%</li><li>玩家所在格被击中则失败</li></ul></div><h3 class="side-title">最近行动</h3>'+history()+'</aside></main>';
+ '<aside class="panel side-panel right-panel"><div class="eyebrow">MATCH STATUS</div><h2 class="side-title">对局信息</h2><div class="rule-box"><strong>时间推进</strong><div style="font-size:24px;font-weight:950;color:#ffdfa0">'+clock(state.timeMinutes)+'</div><span style="font-size:11px;color:var(--muted)">已完成 '+state.timeCycles+' 轮 · 每小时40分钟</span><div class="mini-progress" style="margin-top:10px"><span style="width:'+(state.timeMinutes/1440*100)+'%"></span></div></div><div class="rule-box"><strong>棋子耐久 / 价格</strong><ul><li>路：0 / 100</li><li>墙：300 / 100</li><li>源：0 / 400</li><li>炮：0 / 250</li><li>灯：0 / 50</li><li>家：500 / 600</li></ul></div><div class="rule-box"><strong>炮击规则</strong><ul><li>炮与源上下左右相邻时激活</li><li>炮周围八格内的玩家可使用</li><li>炮弹八方向飞行，命中造成100伤害</li><li>摧毁敌方棋子返还原价20%</li><li>玩家所在格被击中则失败</li></ul></div><h3 class="side-title">棋谱</h3><pre class="notation-record">'+state.notation.join("")+'</pre></aside></main>';
 }
 function renderEnd(){if(!state.gameOver)return "";return '<div class="end-overlay"><div class="end-card"><div class="eyebrow">MATCH FINISHED</div><h2>'+state.winner+' 方获胜</h2><div class="end-clock">VICTORY</div><p>'+state.endMessage+'</p><div class="button-row" style="justify-content:center"><button class="button primary" data-action="reset-game">重新设置对局</button></div></div></div>';}
-function render(){let h='<div class="app-shell">'+renderHeader();if(state.phase===1)h+=renderSetup();if(state.phase===2)h+=renderStage2();if(state.phase===3)h+=renderStage3();h+='<div class="footer-note">路墙源大战 · V1.4 · 本地浏览器运行</div></div>'+renderEnd();root.innerHTML=h;}
+function render(){let h='<div class="app-shell">'+renderHeader();if(state.phase===1)h+=renderSetup();if(state.phase===2)h+=renderStage2();if(state.phase===3)h+=renderStage3();h+='<div class="footer-note">路墙源大战 · V1.8.4 · 本地浏览器运行</div></div>'+renderEnd();root.innerHTML=h;}
 function action(a,t){
  if(a==="start-placement"){startPlacement();return;}if(a==="back-setup"||a==="reset-game"){reset();return;}if(a==="start-game"){startGame();return;}
  if(state.phase===3&&isComputer(state.currentTurn))return;
@@ -764,6 +827,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
