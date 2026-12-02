@@ -171,6 +171,8 @@ button{cursor:pointer}
 
 
 
+
+
 (function(){
 "use strict";
 const TYPES={1:{name:"路",icon:"🛣️",cls:"road",max:0},2:{name:"墙",icon:"🧱",cls:"wall",max:300},3:{name:"源",icon:"🔋",cls:"source",max:0},4:{name:"炮",icon:"🎯",cls:"cannon",max:0},5:{name:"灯",icon:"💡",cls:"lamp",max:0},6:{name:"家",icon:"🏠",cls:"home",max:500}};
@@ -245,11 +247,12 @@ function unplacePiece(id){
 }
 function isNightTime(){const hour=Math.floor(state.timeMinutes/40);return hour<9||hour>=27;}
 function isDarkDangerTime(){const hour=Math.floor(state.timeMinutes/40);return hour<6||hour>=30;}
+function isLampActivated(lamp){return lamp.type===5&&near(lamp.position,false).some(i=>typeAt(i)===3);}
 function isIlluminated(index){
  if(index===null||index===undefined)return false;
  const x=index%state.config.cols,y=Math.floor(index/state.config.cols);
  return state.terrainPieces.some(lamp=>{
-  if(lamp.type!==5)return false;
+  if(!isLampActivated(lamp))return false;
   const lx=lamp.position%state.config.cols,ly=Math.floor(lamp.position/state.config.cols);
   return Math.max(Math.abs(x-lx),Math.abs(y-ly))<=2;
  });
@@ -369,7 +372,7 @@ function startGame(){
 function reset(){state.phase=1;state.selectedPiece=null;state.aimingCannonId=null;state.cannonOrders={};state.projectilePositions=[];state.actionLocked=false;state.gameOver=false;state.winner=null;state.endMessage="";state.history=[];state.playerPositions={Y:null,D:null};state.terrainPieces=[];state.nextTerrainId=1;state.currentTurn="Y";msg("","");render();}
 function renderSteps(){return '<div class="stepper"><div class="step '+(state.phase===1?"active":state.phase>1?"done":"")+'"><span class="step-number">1</span><strong>设置阶段</strong></div><div class="step '+(state.phase===2?"active":state.phase>2?"done":"")+'"><span class="step-number">2</span><strong>摆棋阶段</strong></div><div class="step '+(state.phase===3?"active":"")+'"><span class="step-number">3</span><strong>走棋阶段</strong></div></div>';}
 function renderHeader(){
- let h='<header class="header"><div class="brand"><div class="brand-mark">路</div><div><h1>路墙源大战</h1><p>双人回合制棋盘 · 浏览器版</p></div></div><div class="version">WEB EDITION · V1.4</div></header>'+renderSteps();
+ let h='<header class="header"><div class="brand"><div class="brand-mark">路</div><div><h1>路墙源大战</h1><p>双人回合制棋盘 · 浏览器版</p></div></div><div class="version">WEB EDITION · V1.6.4</div></header>'+renderSteps();
  if(state.phase>1){let pct=state.phase===3?state.timeMinutes/1440*100:0;
  h+='<div class="scoreboard"><div class="score-card"><div class="score-side"><div class="player-chip y">Y</div><div><div class="score-label">Y 方金币</div><div class="score-value">'+fmt(state.config.coinsY)+'<span class="score-unit">金币</span></div></div></div><span class="score-unit">左上方</span></div><div class="timer-card"><div class="timer-label">GAME TIME</div><div class="timer-value">'+clock(state.timeMinutes)+'</div><div class="timer-sub">'+(state.phase===2?"初始时间":("第"+(state.timeCycles+1)+"轮 · 每小时40分钟 · 每步+"+state.config.stepHours+"小时"))+'</div><div class="progress-track"><div class="progress-fill" style="width:'+pct+'%"></div></div></div><div class="score-card right"><div class="score-side"><div class="player-chip d">D</div><div><div class="score-label">D 方金币</div><div class="score-value">'+fmt(state.config.coinsD)+'<span class="score-unit">金币</span></div></div></div><span class="score-unit">右上方</span></div></div>';
  }return h;
@@ -377,7 +380,7 @@ function renderHeader(){
 function renderSetup(){
  let legend=Object.keys(TYPES).map(k=>'<div class="legend-item"><span class="legend-icon">'+TYPES[k].icon+'</span><span><b>'+k+' '+TYPES[k].name+'</b></span></div>').join("");
  return '<main class="setup-layout"><section class="panel panel-pad"><div class="eyebrow">PHASE 01 / SETUP</div><h2 class="section-heading">创建一场新对局</h2><p class="section-copy">设置棋盘、金币、时间速度和地形棋子。每小时为40分钟，36小时循环。</p><div class="form-grid">'+
- '<div class="field"><label for="cols">棋盘长度（列数）</label><input id="cols" type="number" min="5" max="25" value="'+state.config.cols+'"></div><div class="field"><label for="rows">棋盘宽度（行数）</label><input id="rows" type="number" min="5" max="20" value="'+state.config.rows+'"></div>'+
+ '<div class="field"><label for="cols">棋盘长度（列数）</label><input id="cols" type="number" min="5" max="25" value="'+state.config.cols+'"><small>允许 5–25 列</small></div><div class="field"><label for="rows">棋盘宽度（行数）</label><input id="rows" type="number" min="5" max="20" value="'+state.config.rows+'"><small>允许 5–20 行</small></div>'+
  '<div class="field"><label for="coinsY">Y 的初始金币</label><input id="coinsY" type="number" min="0" value="'+state.config.coinsY+'"></div><div class="field"><label for="coinsD">D 的初始金币</label><input id="coinsD" type="number" min="0" value="'+state.config.coinsD+'"></div>'+
  '<div class="field"><label for="stepHours">时间速度（游戏小时 / 每步）</label><input id="stepHours" type="number" min="0" max="36" step="0.25" value="'+state.config.stepHours+'"><small>每游戏小时=40分钟</small></div><div class="field"><label for="pieceNumbers">选择地形棋子编号</label><input id="pieceNumbers" type="text" value="'+state.config.tiles.join(",")+'"><small>必须包含路1和家6</small></div>'+
  '<div class="field"><label for="startHour">初始时间：小时（0–35）</label><input id="startHour" type="number" min="0" max="35" value="'+state.config.startHour+'"></div><div class="field"><label for="startMinute">初始时间：分钟（0–39）</label><input id="startMinute" type="number" min="0" max="39" value="'+state.config.startMinute+'"></div></div><div class="piece-legend">'+legend+'</div><div class="error" id="setup-error"></div><div class="button-row"><button class="button primary" data-action="start-placement">确认设置，进入摆棋阶段 →</button></div></section>'+
@@ -396,7 +399,7 @@ function renderCell(i){
  }else inside='<span class="cell-empty-mark">＋</span>';
  if(players.length)inside+='<div class="tokens">'+players.map(p=>'<span class="player-token '+p.toLowerCase()+(state.phase===3&&p===state.currentTurn?" active":"")+'" data-piece-id="'+p+'">'+p+'</span>').join("")+'</div>';
  if(state.projectilePositions.includes(i))inside+='<span class="projectile">✹</span>';
- return '<button type="button" class="cell '+(type?type.cls:"empty")+owner+publicClass+(lit?" lit":"")+(type&&type.cls==="lamp"&&isNightTime()?" lamp-lit":"")+(legal?" legal":"")+'" data-cell="'+i+'">'+inside+'</button>';
+ return '<button type="button" class="cell '+(type?type.cls:"empty")+owner+publicClass+(lit?" lit":"")+(type&&type.cls==="lamp"&&isNightTime()&&isLampActivated(t)?" lamp-lit":"")+(legal?" legal":"")+'" data-cell="'+i+'">'+inside+'</button>';
 }
 function renderBoard(){let a=[];for(let i=0;i<state.config.cols*state.config.rows;i++)a.push(renderCell(i));let ready=usableCannons(state.currentTurn).filter(c=>state.cannonOrders[c.id]).length;let toolbar=state.phase===3?'<div class="board-actions"><button class="button '+(state.selectedPiece==="demolish"?"danger":"secondary")+'" data-action="demolish-mode">拆除周围棋子（返还60%）</button>'+(usableCannons(state.currentTurn).length?'<button class="button primary" data-action="fire-salvo" '+(ready?"":"disabled")+'">发射已选炮弹（'+ready+' 门）</button>':'')+'</div>':"";return '<section class="panel board-panel">'+toolbar+'<div class="board-heading"><h2>棋盘</h2><span>'+state.config.cols+' 列 × '+state.config.rows+' 行</span></div><div class="board-scroll"><div class="board" style="--cols:'+state.config.cols+'">'+a.join("")+'</div></div><div class="board-note">金色高亮为当前可操作格；摆棋阶段免费，第三阶段购买、拆除、移动、开炮都消耗一步。</div></section>';}
 function card(id){
@@ -458,6 +461,8 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
+
 
 
 
