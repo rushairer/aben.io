@@ -184,6 +184,7 @@ button{cursor:pointer}
 
 
 
+
 (function(){
 "use strict";
 const TYPES={1:{name:"路",icon:"🛣️",cls:"road",max:0},2:{name:"墙",icon:"🧱",cls:"wall",max:300},3:{name:"源",icon:"🔋",cls:"source",max:0},4:{name:"炮",icon:"🎯",cls:"cannon",max:0},5:{name:"灯",icon:"💡",cls:"lamp",max:0},6:{name:"家",icon:"🏠",cls:"home",max:500}};
@@ -293,7 +294,7 @@ function autoPlaceComputerPlayers(){
 function manhattan(a,b){return Math.abs(a%state.config.cols-b%state.config.cols)+Math.abs(Math.floor(a/state.config.cols)-Math.floor(b/state.config.cols));}
 function enemyCannonThreats(player){
  const enemy=player==="Y"?"D":"Y",threats=new Set();
- for(const cannon of state.terrainPieces.filter(t=>t.type===4&&t.owner===enemy&&cannonActive(t))){
+ for(const cannon of usableCannons(enemy)){
   for(const d of DIRS){
    let x=cannon.position%state.config.cols,y=Math.floor(cannon.position/state.config.cols);
    while(true){
@@ -327,7 +328,6 @@ function defensiveWallCell(player){
 }
 function defensiveLampCell(player){
  if(!dangerAfterAction()||isIlluminated(state.playerPositions[player])||!state.config.tiles.includes(5)||coins(player)<COST[5])return null;
- if(state.terrainPieces.some(t=>t.type===5&&t.owner===player&&near(t.position,false).some(n=>typeAt(n)===3)))return null;
  const pos=state.playerPositions[player],threats=enemyCannonThreats(player);
  const candidates=near(pos,true).filter(i=>!tileAt(i)&&!["Y","D"].some(p=>state.playerPositions[p]===i)&&near(i,false).some(n=>typeAt(n)===3));
  const covered=candidates.filter(i=>Math.max(Math.abs(i%state.config.cols-pos%state.config.cols),Math.abs(Math.floor(i/state.config.cols)-Math.floor(pos/state.config.cols)))<=2);
@@ -706,6 +706,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
