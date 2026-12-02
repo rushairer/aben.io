@@ -206,6 +206,7 @@ button{cursor:pointer}
 
 
 
+
 (function(){
 "use strict";
 const TYPES={1:{name:"路",icon:"🛣️",cls:"road",max:0},2:{name:"墙",icon:"🧱",cls:"wall",max:300},3:{name:"源",icon:"🔋",cls:"source",max:0},4:{name:"炮",icon:"🎯",cls:"cannon",max:0},5:{name:"灯",icon:"💡",cls:"lamp",max:0},6:{name:"家",icon:"🏠",cls:"home",max:500}};
@@ -411,9 +412,41 @@ function chooseCannonBuildCell(player,candidates,routeCells){
  valid.sort((a,b)=>b.choice.score-a.choice.score);
  return valid.length?valid[0].i:null;
 }
+function enemyCannonDamageAt(index,player){
+ const enemy=player==="Y"?"D":"Y";
+ let hits=0;
+ for(const cannon of usableCannons(enemy)){
+  let canHit=false;
+  for(const d of DIRS){
+   let x=cannon.position%state.config.cols,y=Math.floor(cannon.position/state.config.cols);
+   while(true){
+    x+=d[2];y+=d[3];
+    if(x<0||x>=state.config.cols||y<0||y>=state.config.rows)break;
+    const cell=y*state.config.cols+x,i=cell;
+    if(state.playerPositions[enemy]===i)continue;
+    const tile=tileAt(i);
+    if(tile&&tile.owner===enemy)continue;
+    if(i===index)canHit=true;
+    if(tile)break;
+   }
+   if(canHit)break;
+  }
+  if(canHit)hits++;
+ }
+ return hits*100;
+}
+function enemyCannonLethalThreats(player){
+ const cells=new Set();
+ for(let i=0;i<state.config.cols*state.config.rows;i++){
+  const tile=tileAt(i);
+  if(!tile||!["Y","D"].some(p=>state.playerPositions[p]===i))continue;
+  if(enemyCannonDamageAt(i,player)>(tile.durability||0))cells.add(i);
+ }
+ return cells;
+}
 function computerSafeAt(index,player){
  const next=(state.timeMinutes+Math.round(state.config.stepHours*40))%1440,hour=Math.floor(next/40);
- return (!(hour<6||hour>=30)||isIlluminated(index))&&!enemyCannonThreats(player).has(index);
+ return (!(hour<6||hour>=30)||isIlluminated(index))&&!enemyCannonLethalThreats(player).has(index);
 }
 function tileBlocksOwnCannonShot(tile,player){
  const enemy=player==="Y"?"D":"Y",target=state.playerPositions[enemy];
@@ -458,7 +491,7 @@ function chooseComputerDemolition(player,moveOptions){
 function findStrategicPath(start,target,player){
  const total=state.config.cols*state.config.rows,enemy=player==="Y"?"D":"Y";
  if(start===null||target===null||start<0||target<0||start>=total||target>=total)return null;
- const threats=enemyCannonThreats(player);
+ const threats=enemyCannonLethalThreats(player);
  const nextMinutes=(state.timeMinutes+Math.round(state.config.stepHours*40))%1440;
  const nextHour=Math.floor(nextMinutes/40),darkAfter=nextHour<6||nextHour>=30;
  const goals=new Set(near(target,false).filter(i=>{
@@ -575,7 +608,7 @@ async function runComputerTurn(){
  try{
   const from=state.playerPositions[player],target=state.playerPositions[enemy];
   let moves=near(from,false).filter(i=>walkable(i)),safeMoves=moves.filter(i=>computerSafeAt(i,player));
-  const threatened=enemyCannonThreats(player).has(from);
+  const threatened=enemyCannonLethalThreats(player).has(from);
   if(threatened){const wall=defensiveWallCell(player);if(wall!==null){const before=state.history.length;buyPiece(player,2,wall);if(state.history.length>before)return;}}
   const lamp=chooseLampPreparationPlan(player);
   if(lamp){
@@ -829,6 +862,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
