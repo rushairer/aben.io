@@ -178,6 +178,7 @@ button{cursor:pointer}
 
 
 
+
 (function(){
 "use strict";
 const TYPES={1:{name:"路",icon:"🛣️",cls:"road",max:0},2:{name:"墙",icon:"🧱",cls:"wall",max:300},3:{name:"源",icon:"🔋",cls:"source",max:0},4:{name:"炮",icon:"🎯",cls:"cannon",max:0},5:{name:"灯",icon:"💡",cls:"lamp",max:0},6:{name:"家",icon:"🏠",cls:"home",max:500}};
@@ -287,7 +288,7 @@ function autoPlaceComputerPlayers(){
 function manhattan(a,b){return Math.abs(a%state.config.cols-b%state.config.cols)+Math.abs(Math.floor(a/state.config.cols)-Math.floor(b/state.config.cols));}
 function enemyCannonThreats(player){
  const enemy=player==="Y"?"D":"Y",threats=new Set();
- for(const cannon of usableCannons(enemy)){
+ for(const cannon of state.terrainPieces.filter(t=>t.type===4&&cannonActive(t))){
   for(const d of DIRS){
    let x=cannon.position%state.config.cols,y=Math.floor(cannon.position/state.config.cols);
    while(true){
@@ -351,6 +352,7 @@ function chooseComputerMove(player,level,moves,target){
  if(!moves.length)return null;
  const threats=enemyCannonThreats(player),safe=moves.filter(i=>computerSafeAt(i,player));
  let pool=safe.length?safe:moves;
+ if(safe.length)pool=pool.filter(i=>!threats.has(i));
  if(level===1&&safe.length===0)return moves[Math.floor(Math.random()*moves.length)];
  const recent=state.history.filter(h=>h.player===player&&h.to!==undefined).slice(0,4).map(h=>h.to);
  const scored=pool.map(i=>({i,score:manhattan(i,target)+(threats.has(i)?(level===1?0:level===2?3:1000):0)+(recent.includes(i)?(level>=4?8:level===3?3:1):0)})).sort((x,y)=>x.score-y.score);
@@ -630,6 +632,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
