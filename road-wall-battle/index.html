@@ -180,6 +180,7 @@ button{cursor:pointer}
 
 
 
+
 (function(){
 "use strict";
 const TYPES={1:{name:"路",icon:"🛣️",cls:"road",max:0},2:{name:"墙",icon:"🧱",cls:"wall",max:300},3:{name:"源",icon:"🔋",cls:"source",max:0},4:{name:"炮",icon:"🎯",cls:"cannon",max:0},5:{name:"灯",icon:"💡",cls:"lamp",max:0},6:{name:"家",icon:"🏠",cls:"home",max:500}};
@@ -392,9 +393,9 @@ async function runComputerTurn(){
   let moves=near(from,false).filter(i=>walkable(i));
   const safeMoves=moves.filter(i=>computerSafeAt(i,player));
   const threatened=enemyCannonThreats(player).has(from);
-  if(threatened){const wallCell=defensiveWallCell(player);if(wallCell!==null){buyPiece(player,2,wallCell);return;}}
+  if(threatened){const wallCell=defensiveWallCell(player);if(wallCell!==null){const before=state.history.length;buyPiece(player,2,wallCell);if(state.history.length>before)return;}}
   const lampCell=defensiveLampCell(player);
-  if(lampCell!==null){buyPiece(player,5,lampCell);return;}
+  if(lampCell!==null){const before=state.history.length;buyPiece(player,5,lampCell);if(state.history.length>before)return;}
   const cannons=usableCannons(player);
   if(cannons.length){
    state.cannonOrders={};
@@ -403,10 +404,10 @@ async function runComputerTurn(){
     const threshold=level===1?950:level===2?500:level===3?250:level===4?180:100;
     if(choice.score>=threshold)state.cannonOrders[c.id]=choice.direction;
    });
-   if(Object.keys(state.cannonOrders).length){await fireSalvo();return;}
+   if(Object.keys(state.cannonOrders).length){const before=state.history.length;await fireSalvo();if(state.history.length>before||state.gameOver)return;}
   }
   const demolition=chooseComputerDemolition(player,moves);
-  if(demolition){demolish(player,demolition.position);return;}
+  if(demolition){const before=state.history.length;demolish(player,demolition.position);if(state.history.length>before)return;}
   if(threatened&&safeMoves.length){
    const escape=chooseComputerMove(player,level,safeMoves,target);
    if(escape!==null){movePlayer(player,escape);return;}
@@ -429,16 +430,16 @@ async function runComputerTurn(){
    let candidates=empty.slice();
    if(buildType===3)candidates.sort((x,y)=>manhattan(x,target)-manhattan(y,target));
    else if(buildType===4||buildType===5)candidates=candidates.filter(i=>near(i,false).some(n=>typeAt(n)===3));
-   if(candidates.length){buyPiece(player,buildType,candidates[0]);return;}
+   if(candidates.length){const before=state.history.length;buyPiece(player,buildType,candidates[0]);if(state.history.length>before)return;}
   }
   moves=near(from,false).filter(i=>walkable(i));
   const chosen=chooseComputerMove(player,level,moves,target);
-  if(chosen!==null){movePlayer(player,chosen);return;}
+  if(chosen!==null){const before=state.history.length;movePlayer(player,chosen);if(state.history.length>before)return;}
   if(empty.length&&state.config.tiles.includes(1)&&coins(player)>=COST[1]){
    const candidate=empty.sort((x,y)=>manhattan(x,target)-manhattan(y,target))[0];
-   buyPiece(player,1,candidate);return;
+   const before=state.history.length;buyPiece(player,1,candidate);if(state.history.length>before)return;
   }
-  state.aiPasses++;state.currentTurn=enemy;state.selectedPiece=null;msg(player+" 电脑没有合法行动，本回合跳过。","warn");render();
+  state.aiPasses++;state.selectedPiece=null;msg(player+" 电脑本回合没有可执行行动，跳过。","warn");finishTurn(player,"跳过回合（无可执行行动）");
  }finally{
   state.computerBusy=false;
   if(state.phase===3&&!state.gameOver&&isComputer(state.currentTurn)&&state.aiPasses<2)scheduleComputerTurn();
@@ -657,6 +658,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
