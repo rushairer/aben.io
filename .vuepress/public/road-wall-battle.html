@@ -183,6 +183,7 @@ button{cursor:pointer}
 
 
 
+
 (function(){
 "use strict";
 const TYPES={1:{name:"路",icon:"🛣️",cls:"road",max:0},2:{name:"墙",icon:"🧱",cls:"wall",max:300},3:{name:"源",icon:"🔋",cls:"source",max:0},4:{name:"炮",icon:"🎯",cls:"cannon",max:0},5:{name:"灯",icon:"💡",cls:"lamp",max:0},6:{name:"家",icon:"🏠",cls:"home",max:500}};
@@ -292,7 +293,7 @@ function autoPlaceComputerPlayers(){
 function manhattan(a,b){return Math.abs(a%state.config.cols-b%state.config.cols)+Math.abs(Math.floor(a/state.config.cols)-Math.floor(b/state.config.cols));}
 function enemyCannonThreats(player){
  const enemy=player==="Y"?"D":"Y",threats=new Set();
- for(const cannon of state.terrainPieces.filter(t=>t.type===4&&cannonActive(t))){
+ for(const cannon of state.terrainPieces.filter(t=>t.type===4&&t.owner===enemy&&cannonActive(t))){
   for(const d of DIRS){
    let x=cannon.position%state.config.cols,y=Math.floor(cannon.position/state.config.cols);
    while(true){
@@ -308,11 +309,11 @@ function enemyCannonThreats(player){
  }
  return threats;
 }
-function dangerAfterAction(){const next=(state.timeMinutes+Math.round(state.config.stepHours*40))%1440,hour=Math.floor(next/40);return hour<6||hour>=30;}
+function dangerAfterAction(){const next=(state.timeMinutes+Math.round(state.config.stepHours*80))%1440,hour=Math.floor(next/40);return hour<6||hour>=30;}
 function defensiveWallCell(player){
  const pos=state.playerPositions[player];
  if(!enemyCannonThreats(player).has(pos)||!state.config.tiles.includes(2)||coins(player)<COST[2])return null;
- for(const cannon of state.terrainPieces.filter(t=>t.type===4&&cannonActive(t))){
+ for(const cannon of state.terrainPieces.filter(t=>t.type===4&&t.owner===(player==="Y"?"D":"Y")&&cannonActive(t))){
   for(const d of DIRS){
    let x=cannon.position%state.config.cols,y=Math.floor(cannon.position/state.config.cols),previous=-1;
    while(true){x+=d[2];y+=d[3];if(x<0||x>=state.config.cols||y<0||y>=state.config.rows)break;
@@ -326,8 +327,17 @@ function defensiveWallCell(player){
 }
 function defensiveLampCell(player){
  if(!dangerAfterAction()||isIlluminated(state.playerPositions[player])||!state.config.tiles.includes(5)||coins(player)<COST[5])return null;
- const pos=state.playerPositions[player],candidates=near(pos,true).filter(i=>!tileAt(i)&&!["Y","D"].some(p=>state.playerPositions[p]===i));
- return candidates.find(i=>Math.max(Math.abs(i%state.config.cols-pos%state.config.cols),Math.abs(Math.floor(i/state.config.cols)-Math.floor(pos/state.config.cols)))<=2&&near(i,false).some(n=>typeAt(n)===3))??null;
+ if(state.terrainPieces.some(t=>t.type===5&&t.owner===player&&near(t.position,false).some(n=>typeAt(n)===3)))return null;
+ const pos=state.playerPositions[player],threats=enemyCannonThreats(player);
+ const candidates=near(pos,true).filter(i=>!tileAt(i)&&!["Y","D"].some(p=>state.playerPositions[p]===i)&&near(i,false).some(n=>typeAt(n)===3));
+ const covered=candidates.filter(i=>Math.max(Math.abs(i%state.config.cols-pos%state.config.cols),Math.abs(Math.floor(i/state.config.cols)-Math.floor(pos/state.config.cols)))<=2);
+ return covered.find(i=>!threats.has(i))??null;
+}
+function chooseCannonBuildCell(player,candidates){
+ const threats=enemyCannonThreats(player);
+ const valid=candidates.filter(i=>near(i,false).some(n=>typeAt(n)===3)&&!threats.has(i)).map(i=>({i,choice:cannonDirectionForAI({position:i},player)})).filter(x=>x.choice.score>=600);
+ valid.sort((a,b)=>b.choice.score-a.choice.score);
+ return valid.length?valid[0].i:null;
 }
 function computerSafeAt(index,player){
  const next=(state.timeMinutes+Math.round(state.config.stepHours*40))%1440,hour=Math.floor(next/40);
@@ -404,8 +414,11 @@ function cannonDirectionForAI(cannon,player){
    }
    if(tile){
     targetIndex=index;targetTile=tile;
-    const reward=Math.floor(COST[tile.type]*0.6);
-    score=(tile.owner===enemy?420:260)+Math.max(0,100-(tile.durability||0))+reward/10;
+    const durability=tile.durability||0;
+    if(tile.owner===enemy){
+     const values={1:35,2:220,3:720,4:cannonActive(tile)?(enemyCannonThreats(player).has(state.playerPositions[player])?1200:420):300,5:isDarkDangerTime()&&isIlluminated(state.playerPositions[enemy])?850:280,6:600};
+     score=values[tile.type]+Math.max(0,100-durability)*0.2;
+    }else score=(tile.type===1||tile.type===6)?20:70;
     reason=tile.owner===enemy?"enemy-piece":"public-piece";
     break;
    }
@@ -434,7 +447,7 @@ async function runComputerTurn(){
    state.cannonOrders={};
    cannons.forEach(c=>{
     const choice=cannonDirectionForAI(c,player);
-    const threshold=level===1?1800:level===2?900:level===3?500:level===4?250:100;
+    const threshold=level===1?1800:level===2?900:level===3?600:level===4?500:450;
     if(choice.score>=threshold)state.cannonOrders[c.id]=choice.direction;
    });
    if(Object.keys(state.cannonOrders).length){const before=state.history.length;await fireSalvo();if(state.history.length>before||state.gameOver)return;}
@@ -448,7 +461,7 @@ async function runComputerTurn(){
   const empty=near(from,true).filter(i=>!tileAt(i)&&!["Y","D"].some(p=>state.playerPositions[p]===i));
   const adjacent=near(from,true).map(i=>tileAt(i)).filter(Boolean);
   const hasSource=adjacent.some(t=>t.type===3)||state.terrainPieces.some(t=>t.type===3&&near(t.position,false).includes(from));
-  const hasCannon=adjacent.some(t=>t.type===4)||state.terrainPieces.some(t=>t.type===4&&near(t.position,true).includes(from));
+  const hasCannon=usableCannons(player).length>0;
   const inDanger=dangerAfterAction()&&!isIlluminated(from);
   let buildType=null;
   if(level>=2&&empty.length){
@@ -460,17 +473,19 @@ async function runComputerTurn(){
    else if(state.config.tiles.includes(1)&&coins(player)>=COST[1]&&moves.length===0)buildType=1;
   }
   if(buildType!==null){
-   let candidates=empty.slice();
+   let candidates=buildType===1?near(from,false).filter(i=>!tileAt(i)&&!enemyCannonThreats(player).has(i)):empty.slice();
    if(buildType===3)candidates.sort((x,y)=>manhattan(x,target)-manhattan(y,target));
-   else if(buildType===4||buildType===5)candidates=candidates.filter(i=>near(i,false).some(n=>typeAt(n)===3));
+   else if(buildType===4)candidates=[chooseCannonBuildCell(player,candidates)].filter(i=>i!==null);
+   else if(buildType===5)candidates=candidates.filter(i=>near(i,false).some(n=>typeAt(n)===3)&&!enemyCannonThreats(player).has(i));
    if(candidates.length){const before=state.history.length;buyPiece(player,buildType,candidates[0]);if(state.history.length>before)return;}
   }
   moves=near(from,false).filter(i=>walkable(i));
   const chosen=chooseComputerMove(player,level,moves,target);
   if(chosen!==null){const before=state.history.length;movePlayer(player,chosen);if(state.history.length>before)return;}
   if(empty.length&&state.config.tiles.includes(1)&&coins(player)>=COST[1]){
-   const candidate=empty.sort((x,y)=>manhattan(x,target)-manhattan(y,target))[0];
-   const before=state.history.length;buyPiece(player,1,candidate);if(state.history.length>before)return;
+   const roadCandidates=near(from,false).filter(i=>!tileAt(i)&&!enemyCannonThreats(player).has(i));
+   const candidate=roadCandidates.sort((x,y)=>manhattan(x,target)-manhattan(y,target))[0];
+   if(candidate!==undefined){const before=state.history.length;buyPiece(player,1,candidate);if(state.history.length>before)return;}
   }
   state.aiPasses++;state.selectedPiece=null;msg(player+" 电脑本回合没有可执行行动，跳过。","warn");finishTurn(player,"跳过回合（无可执行行动）");
  }finally{
@@ -516,7 +531,7 @@ function buyPiece(p,type,index){
  setCoins(p,coins(p)-COST[type]);terrain(type,index,p);finishTurn(p,"购买并放置"+TYPES[type].name);
 }
 function cannonActive(c){return near(c.position,false).some(i=>typeAt(i)===3);}
-function usableCannons(p){let pos=state.playerPositions[p];if(pos===null)return [];return state.terrainPieces.filter(t=>t.type===4&&cannonActive(t)&&near(t.position,true).includes(pos));}
+function usableCannons(p){let pos=state.playerPositions[p];if(pos===null)return [];return state.terrainPieces.filter(t=>t.type===4&&t.owner===p&&cannonActive(t)&&near(t.position,true).includes(pos));}
 function chooseCannon(id){if(!usableCannons(state.currentTurn).some(t=>t.id===id)){msg("炮未激活，或当前玩家不在炮周围。","warn");render();return;}state.aimingCannonId=id;state.selectedPiece="aim";msg("选择炮弹方向。","good");render();}
 function loseByBlast(victim,shooter){
  let winner=victim===shooter?(shooter==="Y"?"D":"Y"):shooter;
@@ -691,6 +706,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
