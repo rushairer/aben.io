@@ -204,6 +204,7 @@ button{cursor:pointer}
 
 
 
+
 (function(){
 "use strict";
 const TYPES={1:{name:"路",icon:"🛣️",cls:"road",max:0},2:{name:"墙",icon:"🧱",cls:"wall",max:300},3:{name:"源",icon:"🔋",cls:"source",max:0},4:{name:"炮",icon:"🎯",cls:"cannon",max:0},5:{name:"灯",icon:"💡",cls:"lamp",max:0},6:{name:"家",icon:"🏠",cls:"home",max:500}};
@@ -362,7 +363,8 @@ function dangerAtMinutes(minutes){const hour=Math.floor(((minutes%1440)+1440)%14
 function nightPreparationWindow(){if(isNightTime())return true;const step=Math.round(state.config.stepHours*40);if(step<=0)return false;const untilNight=(27*40-state.timeMinutes)/40;return untilNight>=0&&untilNight<=Math.max(3,state.config.stepHours*3);}
 function ownTurnsUntilDanger(player){const step=Math.round(state.config.stepHours*40);if(step<=0)return Infinity;let minute=state.timeMinutes,actor=state.currentTurn,own=0;for(let n=0;n<80;n++){minute=(minute+step)%1440;if(actor===player){own++;if(dangerAtMinutes(minute))return own;}actor=actor==="Y"?"D":"Y";}return Infinity;}
 function lampPlacementCells(player){
- const pos=state.playerPositions[player],threats=enemyCannonThreats(player),enemy=player==="Y"?"D":"Y",route=findStrategicPath(pos,state.playerPositions[enemy],player),routeCells=new Set(route?route.slice(1,4):[]);
+ const pos=state.playerPositions[player],threats=enemyCannonThreats(player),enemy=player==="Y"?"D":"Y";
+ const route=findStrategicPath(pos,state.playerPositions[enemy],player),routeCells=new Set(route?route.slice(1,4):[]);
  return near(pos,true).filter(i=>!tileAt(i)&&!["Y","D"].some(p=>state.playerPositions[p]===i)&&!threats.has(i)&&near(i,false).some(n=>typeAt(n)===3)).sort((a,b)=>Number(routeCells.has(a))-Number(routeCells.has(b)));
 }
 function sourceCellForExistingLamp(player){
@@ -827,6 +829,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
