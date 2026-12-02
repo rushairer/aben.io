@@ -149,7 +149,7 @@ button{cursor:pointer}
 .player-chip{color:#fff;background:linear-gradient(145deg,#4db4ff,#1765c7)}.player-chip.y{background:linear-gradient(145deg,#4db4ff,#1765c7)}.player-chip.d{background:linear-gradient(145deg,#ff8b85,#c52f38)}
 .player-token{color:#fff;background:linear-gradient(145deg,#4db4ff,#1765c7);border-color:#d9efff}.player-token.y{background:linear-gradient(145deg,#4db4ff,#1765c7);border-color:#d9efff}.player-token.d{background:linear-gradient(145deg,#ff8b85,#c52f38);border-color:#ffe0df}
 .cell-stamp.owner-y{border:1px solid #4ba9ff;border-radius:7px;padding:2px;background:#14528b55}.cell-stamp.owner-d{border:1px solid #ff7777;border-radius:7px;padding:2px;background:#8d292955}.cell.owner-y{border-color:#398bd0}.cell.owner-d{border-color:#bd4b50}
-.durability-wrap{display:flex;align-items:center;gap:3px;width:100%;max-width:48px}.durability-bar{height:4px;background:#263744;border-radius:8px;overflow:hidden;flex:1;min-width:16px}.durability-bar i{display:block;height:100%;background:linear-gradient(90deg,#ef8b59,#f3d078)}.durability-wrap small{font-size:7px;color:#fff;white-space:nowrap}
+.durability-wrap{display:flex;flex-direction:column;align-items:stretch;gap:2px;width:100%;max-width:48px}.durability-bar{display:block;width:100%;height:5px;background:#263744;border-radius:8px;overflow:hidden;flex:none}.durability-bar i{display:block;height:100%;background:linear-gradient(90deg,#ef8b59,#f3d078);border-radius:8px}.durability-wrap small{font-size:7px;color:#fff;white-space:nowrap;text-align:center;line-height:1}
 .direction-grid{display:grid;grid-template-columns:repeat(3,38px);gap:5px;justify-content:center}.direction-grid button{padding:7px 0;font-size:18px}.projectile{position:absolute;z-index:4;font-size:27px;filter:drop-shadow(0 0 8px #ffd45e);animation:projectile-pulse .2s infinite alternate}@keyframes projectile-pulse{from{transform:scale(.8)}to{transform:scale(1.2)}}
 
 .cell.lit{box-shadow:inset 0 0 0 1px #f8d879,0 0 13px #f2c85a55;background-image:radial-gradient(circle at 50% 45%,#ffe9a44a,transparent 78%)}
@@ -163,6 +163,7 @@ button{cursor:pointer}
 <body>
 <div id="app"></div>
 <script>
+
 
 
 
@@ -231,6 +232,7 @@ function placePiece(id,index){
  if(state.phase!==2||index<0||index>=state.config.cols*state.config.rows)return;
  if(id==="Y"||id==="D"){
   if(!walkable(index)){msg("Y 和 D 只能放在路或家上。","warn");render();return;}
+  const other=id==="Y"?"D":"Y";if(state.playerPositions[other]===index){msg("Y 和 D 不能放在同一个格子。","warn");render();return;}
   state.playerPositions[id]=index;msg(id+" 已放置在 "+cellName(index)+"。","good");
  }else if(id.startsWith("palette-")){
   let type=+id.slice(8);if(!state.config.tiles.includes(type))return;
@@ -461,6 +463,7 @@ function handleCell(index){
  if(state.phase===3&&state.selectedPiece&&state.selectedPiece.startsWith("buy-")){buyPiece(state.currentTurn,+state.selectedPiece.slice(4),index);return;}
 }
 function selectPiece(id){
+ if(state.phase===2){state.selectedPiece=id;msg("已选择"+meta(id).name+"，请手动放置在路或家上。","");render();return;}
  if((id==="Y"||id==="D")&&isComputer(id)){msg(id+" 由电脑控制。","warn");return;}
  if(state.phase===3&&isComputer(state.currentTurn)){msg("当前回合由电脑操作。","");return;}
  if(state.phase===3&&id.startsWith("buy-")){state.selectedPiece=id;msg("选择周围八格内的空格购买放置。","");render();}
@@ -516,9 +519,9 @@ function card(id){
  return '<div class="piece-card '+m.cls+(selected?" selected":"")+(placed?" placed":"")+'" '+((palette||!placed)?'data-piece-id="'+id+'"':"")+'><div class="piece-icon">'+m.icon+'</div><div><div class="piece-name">'+(palette?id.slice(8)+" · ":"")+m.name+'</div><div class="piece-desc">'+(palette?"无限供应":m.name)+'</div></div><span class="piece-status">'+(palette?"无限供应":placed?"已放置":"待摆放")+'</span></div>';
 }
 function renderStage2(){
- let ids=state.config.tiles.map(n=>"palette-"+n),ready=playersReady();
+ let ids=state.config.tiles.map(n=>"palette-"+n).concat(["Y","D"]),ready=playersReady();
  return '<main class="play-layout"><aside class="panel side-panel"><div class="eyebrow">PHASE 02</div><h2 class="side-title">待摆棋子</h2><p class="side-copy">地形棋子无限供应且免费，第二阶段放置的地形棋子属于公共区域；Y、D 各一枚。</p><div class="button-row"><button class="button '+(state.placementSide==="Y"?"primary":"secondary")+'" data-action="side-y">Y 拆除中心</button><button class="button '+(state.placementSide==="D"?"primary":"secondary")+'" data-action="side-d">D 拆除中心</button></div><div class="piece-list">'+ids.map(card).join("")+'</div><div class="button-row"><button class="button '+(state.selectedPiece==="demolish"?"danger":"ghost")+'" data-action="demolish-mode">拆除周围棋子</button><button class="button ghost" data-action="back-setup">返回设置</button></div></aside>'+renderBoard()+
- '<aside class="panel side-panel right-panel"><div class="eyebrow">PLACEMENT CHECK</div><h2 class="side-title">进入条件</h2><div class="rule-box"><strong>只需满足</strong><ul><li>Y、D 都已放在路或家上</li><li>地形棋子可不放或放任意数量</li><li>摆棋放置、拆除均免费</li></ul></div><div class="message '+state.messageKind+'">'+(state.message||"放好 Y 和 D 即可开始。")+'</div><div class="button-row"><button class="button primary" data-action="start-game" '+(ready?"":"disabled")+'>进入第三阶段 →</button></div></aside></main>';
+ '<aside class="panel side-panel right-panel"><div class="eyebrow">PLACEMENT CHECK</div><h2 class="side-title">进入条件</h2><div class="rule-box"><strong>只需满足</strong><ul><li>Y、D 各一枚，必须由玩家手动放在不同的路或家格子上</li><li>地形棋子可不放或放任意数量</li><li>摆棋放置、拆除均免费</li></ul></div><div class="message '+state.messageKind+'">'+(state.message||"放好 Y 和 D 即可开始。")+'</div><div class="button-row"><button class="button primary" data-action="start-game" '+(ready?"":"disabled")+'>进入第三阶段 →</button></div></aside></main>';
 }
 function history(){if(!state.history.length)return '<div class="history-empty">还没有行动记录。</div>';return '<div class="history">'+state.history.slice(0,12).map(h=>'<div class="history-item"><b>'+h.player+'</b><span>'+h.action+'</span><span style="margin-left:auto">第'+(h.cycle+1)+'轮 '+h.time+'</span></div>').join("")+'</div>';}
 function renderStage3(){
@@ -573,6 +576,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
