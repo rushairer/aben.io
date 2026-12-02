@@ -179,6 +179,7 @@ button{cursor:pointer}
 
 
 
+
 (function(){
 "use strict";
 const TYPES={1:{name:"路",icon:"🛣️",cls:"road",max:0},2:{name:"墙",icon:"🧱",cls:"wall",max:300},3:{name:"源",icon:"🔋",cls:"source",max:0},4:{name:"炮",icon:"🎯",cls:"cannon",max:0},5:{name:"灯",icon:"💡",cls:"lamp",max:0},6:{name:"家",icon:"🏠",cls:"home",max:500}};
@@ -304,6 +305,27 @@ function enemyCannonThreats(player){
  }
  return threats;
 }
+function dangerAfterAction(){const next=(state.timeMinutes+Math.round(state.config.stepHours*40))%1440,hour=Math.floor(next/40);return hour<6||hour>=30;}
+function defensiveWallCell(player){
+ const pos=state.playerPositions[player];
+ if(!enemyCannonThreats(player).has(pos)||!state.config.tiles.includes(2)||coins(player)<COST[2])return null;
+ for(const cannon of state.terrainPieces.filter(t=>t.type===4&&cannonActive(t))){
+  for(const d of DIRS){
+   let x=cannon.position%state.config.cols,y=Math.floor(cannon.position/state.config.cols),previous=-1;
+   while(true){x+=d[2];y+=d[3];if(x<0||x>=state.config.cols||y<0||y>=state.config.rows)break;
+    const i=y*state.config.cols+x;
+    if(i===pos&&previous>=0&&near(pos,true).includes(previous)&&!tileAt(previous))return previous;
+    const tile=tileAt(i);if(tile&&tile.owner!==(player==="Y"?"D":"Y"))break;previous=i;
+   }
+  }
+ }
+ return null;
+}
+function defensiveLampCell(player){
+ if(!dangerAfterAction()||isIlluminated(state.playerPositions[player])||!state.config.tiles.includes(5)||coins(player)<COST[5])return null;
+ const pos=state.playerPositions[player],candidates=near(pos,true).filter(i=>!tileAt(i)&&!["Y","D"].some(p=>state.playerPositions[p]===i));
+ return candidates.find(i=>Math.max(Math.abs(i%state.config.cols-pos%state.config.cols),Math.abs(Math.floor(i/state.config.cols)-Math.floor(pos/state.config.cols)))<=2&&near(i,false).some(n=>typeAt(n)===3))??null;
+}
 function computerSafeAt(index,player){
  const next=(state.timeMinutes+Math.round(state.config.stepHours*40))%1440,hour=Math.floor(next/40);
  return (!(hour<6||hour>=30)||isIlluminated(index))&&!enemyCannonThreats(player).has(index);
@@ -370,6 +392,9 @@ async function runComputerTurn(){
   let moves=near(from,false).filter(i=>walkable(i));
   const safeMoves=moves.filter(i=>computerSafeAt(i,player));
   const threatened=enemyCannonThreats(player).has(from);
+  if(threatened){const wallCell=defensiveWallCell(player);if(wallCell!==null){buyPiece(player,2,wallCell);return;}}
+  const lampCell=defensiveLampCell(player);
+  if(lampCell!==null){buyPiece(player,5,lampCell);return;}
   const cannons=usableCannons(player);
   if(cannons.length){
    state.cannonOrders={};
@@ -390,7 +415,7 @@ async function runComputerTurn(){
   const adjacent=near(from,true).map(i=>tileAt(i)).filter(Boolean);
   const hasSource=adjacent.some(t=>t.type===3)||state.terrainPieces.some(t=>t.type===3&&near(t.position,false).includes(from));
   const hasCannon=adjacent.some(t=>t.type===4)||state.terrainPieces.some(t=>t.type===4&&near(t.position,true).includes(from));
-  const inDanger=isDarkDangerTime()&&!isIlluminated(from);
+  const inDanger=dangerAfterAction()&&!isIlluminated(from);
   let buildType=null;
   if(level>=2&&empty.length){
    if(inDanger&&state.config.tiles.includes(5)&&coins(player)>=COST[5]&&!adjacent.some(t=>t.type===5))buildType=5;
@@ -632,6 +657,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
