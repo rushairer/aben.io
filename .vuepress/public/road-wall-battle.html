@@ -205,6 +205,7 @@ button{cursor:pointer}
 
 
 
+
 (function(){
 "use strict";
 const TYPES={1:{name:"路",icon:"🛣️",cls:"road",max:0},2:{name:"墙",icon:"🧱",cls:"wall",max:300},3:{name:"源",icon:"🔋",cls:"source",max:0},4:{name:"炮",icon:"🎯",cls:"cannon",max:0},5:{name:"灯",icon:"💡",cls:"lamp",max:0},6:{name:"家",icon:"🏠",cls:"home",max:500}};
@@ -376,17 +377,16 @@ function sourceCellForExistingLamp(player){
 function chooseLampOpeningDemolition(player){
  const pos=state.playerPositions[player],scored=[];
  for(const tile of near(pos,true).map(i=>tileAt(i)).filter(t=>t&&t.owner===player)){
-  if(tile.type===3||tile.type===6||(tile.type===5&&isLampActivated(tile)))continue;
-  if(tile.type===4&&cannonDirectionForAI(tile,player).score>=450)continue;
-  if(tileBlocksOwnCannonShot(tile,player))continue;
+  if(tile.type===3||tile.type===4||tile.type===6||(tile.type===5&&isLampActivated(tile)))continue;
   const original=state.terrainPieces;state.terrainPieces=original.filter(t=>t.id!==tile.id);
   const exposed=enemyCannonThreats(player).has(pos);
   const slot=near(pos,true).includes(tile.position)&&near(tile.position,false).some(i=>typeAt(i)===3)&&!enemyCannonThreats(player).has(tile.position);
   state.terrainPieces=original;
   if(exposed||!slot)continue;
-  scored.push({tile,priority:tile.type===4?0:tile.type===5?1:tile.type===2?2:tile.type===1?3:4});
+  scored.push({tile,priority:tile.type===2?0:tile.type===1?1:2});
  }
- scored.sort((a,b)=>a.priority-b.priority);return scored[0]?.tile||null;
+ scored.sort((x,y)=>x.priority-y.priority);
+ return scored[0]?.tile||null;
 }
 function chooseLampPreparationPlan(player){
  const pos=state.playerPositions[player];
@@ -555,7 +555,7 @@ function chooseComputerBreakoutDemolition(player){
  const scored=[];
  for(const tile of near(from,true).map(i=>tileAt(i)).filter(t=>t&&t.owner===player)){
   if(tile.type===3||tile.type===6||(tile.type===5&&isLampActivated(tile)&&isIlluminated(from)))continue;
-  if(tile.type===4&&cannonDirectionForAI(tile,player).score>=450)continue;
+  if(tile.type===4)continue;
   if(tileBlocksOwnCannonShot(tile,player))continue;
   const original=state.terrainPieces;state.terrainPieces=original.filter(t=>t.id!==tile.id);
   const exposed=enemyCannonThreats(player).has(from),stillLit=isIlluminated(from),threats=enemyCannonThreats(player);
@@ -829,6 +829,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
