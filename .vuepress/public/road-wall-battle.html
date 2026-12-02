@@ -181,6 +181,7 @@ button{cursor:pointer}
 
 
 
+
 (function(){
 "use strict";
 const TYPES={1:{name:"路",icon:"🛣️",cls:"road",max:0},2:{name:"墙",icon:"🧱",cls:"wall",max:300},3:{name:"源",icon:"🔋",cls:"source",max:0},4:{name:"炮",icon:"🎯",cls:"cannon",max:0},5:{name:"灯",icon:"💡",cls:"lamp",max:0},6:{name:"家",icon:"🏠",cls:"home",max:500}};
@@ -381,6 +382,37 @@ function chooseComputerMove(player,level,moves,target){
  const scored=pool.map(i=>({i,score:manhattan(i,target)+(threats.has(i)?(level===1?0:level===2?3:1000):0)+(recent.includes(i)?(level>=4?8:level===3?3:1):0)})).sort((x,y)=>x.score-y.score);
  const count=level===1?scored.length:level===2?Math.max(1,Math.ceil(scored.length*.75)):level===3?Math.min(2,scored.length):1;
  return scored[Math.floor(Math.random()*count)].i;
+}
+function cannonDirectionForAI(cannon,player){
+ const enemy=player==="Y"?"D":"Y",choices=[];
+ for(const dir of DIRS){
+  let x=cannon.position%state.config.cols,y=Math.floor(cannon.position/state.config.cols);
+  let score=0,targetIndex=null,targetTile=null,reason="no-target";
+  while(true){
+   x+=dir[2];y+=dir[3];
+   if(x<0||x>=state.config.cols||y<0||y>=state.config.rows)break;
+   const index=y*state.config.cols+x;
+   if(state.playerPositions[player]===index)continue;
+   const tile=tileAt(index);
+   if(tile&&tile.owner===player)continue;
+   const enemyHere=state.playerPositions[enemy]===index;
+   if(enemyHere){
+    targetIndex=index;targetTile=tile;reason="enemy-player";
+    score=tile&&tile.owner!==player?(tile.durability<=100?1200:700-tile.durability):1000;
+    break;
+   }
+   if(tile){
+    targetIndex=index;targetTile=tile;
+    const reward=Math.floor(COST[tile.type]*0.6);
+    score=(tile.owner===enemy?420:260)+Math.max(0,100-(tile.durability||0))+reward/10;
+    reason=tile.owner===enemy?"enemy-piece":"public-piece";
+    break;
+   }
+  }
+  choices.push({direction:dir[0],score,targetIndex,targetTile,reason});
+ }
+ choices.sort((a,b)=>b.score-a.score);
+ return choices[0]||{direction:"n",score:0,targetIndex:null,targetTile:null,reason:"no-target"};
 }
 async function runComputerTurn(){
  if(state.phase!==3||state.gameOver||state.actionLocked||state.computerBusy||!isComputer(state.currentTurn))return;
@@ -658,6 +690,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
