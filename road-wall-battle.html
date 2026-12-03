@@ -1171,7 +1171,7 @@ function renderCell(i){
  (state.phase===3&&state.selectedPiece===state.currentTurn&&near(state.playerPositions[state.currentTurn],false).includes(i)&&walkable(i))||
  (state.phase===3&&state.selectedPiece&&state.selectedPiece.startsWith("buy-")&&near(state.playerPositions[state.currentTurn],true).includes(i)&&!t);
  let owner=t&&t.owner?" owner-"+t.owner.toLowerCase():"",publicClass=t&&!t.owner?" public-piece":"",lit=isNightTime()&&isIlluminated(i),inside="";
- if(t){inside='<div class="cell-stamp'+owner+publicClass+'" data-piece-id="'+t.id+'">'++'<span class="cell-name">'+type.name+'</span>';
+ if(t){inside='<div class="cell-stamp'+owner+publicClass+'" data-piece-id="'+t.id+'"><span class="cell-name">'+type.name+'</span>';
   if(t.maxDurability>0){let pct=Math.max(0,Math.min(100,t.durability/t.maxDurability*100));inside+='<span class="durability-wrap"><span class="durability-bar"><i style="width:'+pct+'%"></i></span><small>'+Math.max(0,t.durability)+'/'+t.maxDurability+'</small></span>';}
   inside+='</div>';
  }else inside='<span class="cell-empty-mark">＋</span>';
