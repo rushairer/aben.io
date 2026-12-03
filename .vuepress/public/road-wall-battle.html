@@ -607,6 +607,25 @@ function enemyCannonDamageMap(player,horizon){
 function enemyCannonDamageAt(index,player,forecast){
  return (forecast||enemyCannonDamageMap(player)).get(index)||0;
 }
+function enemyCannonLaneThreats(player){
+ const enemy=player==="Y"?"D":"Y",threats=new Set();
+ for(const cannon of usableCannons(enemy)){
+  for(const dir of DIRS){
+   let x=cannon.position%state.config.cols,y=Math.floor(cannon.position/state.config.cols);
+   while(true){
+    x+=dir[2];y+=dir[3];
+    if(x<0||x>=state.config.cols||y<0||y>=state.config.rows)break;
+    const index=y*state.config.cols+x;
+    if(state.playerPositions[enemy]===index)continue;
+    const tile=tileAt(index);
+    if(tile&&tile.owner===enemy)continue;
+    threats.add(index);
+    if(tile)break;
+   }
+  }
+ }
+ return threats;
+}
 function enemyCannonLethalThreats(player){
  const damage=enemyCannonDamageMap(player),cells=new Set();
  for(let i=0;i<state.config.cols*state.config.rows;i++){
@@ -717,6 +736,7 @@ function findStrategicPath(start,target,player){
     if(incoming>durability)continue;
     let cost=walkable(next)?1:2.25;
     if(incoming>0)cost+=8+incoming/100*2;
+    if(enemyCannonLaneThreats(player).has(next))cost+=18;
     if(loopCells.has(next))cost+=avoidLoop?0:36;
     if(recent[0]&&recent[0].from===next)cost+=18;
     cost+=Math.min(4,recent.filter(h=>h.to===next).length)*7;
@@ -738,10 +758,12 @@ function chooseComputerMove(player,level,moves,target){
  const safe=moves.filter(i=>computerSafeAt(i,player,damageMap));
  if(!safe.length)return null;
  const loopCells=recentMovementLoopCells(player);
+ const laneThreats=enemyCannonLaneThreats(player);
  const nonLoop=safe.filter(i=>!loopCells.has(i));
- const clear=nonLoop.filter(i=>(damageMap.get(i)||0)===0);
- const safeClear=safe.filter(i=>(damageMap.get(i)||0)===0);
- const pool=clear.length?clear:nonLoop.length?nonLoop:safeClear.length?safeClear:safe;
+ const laneSafe=nonLoop.filter(i=>!laneThreats.has(i));
+ const clear=laneSafe.filter(i=>(damageMap.get(i)||0)===0);
+ const safeClear=safe.filter(i=>(damageMap.get(i)||0)===0&&!laneThreats.has(i));
+ const pool=clear.length?clear:laneSafe.length?laneSafe:nonLoop.length?nonLoop:safeClear.length?safeClear:safe;
  const current=state.playerPositions[player],currentRoute=findStrategicPath(current,target,player);
  const currentDistance=currentRoute?currentRoute.length-1:manhattan(current,target);
  const recent=state.history.filter(h=>h.player===player&&h.action==="移动"&&Number.isInteger(h.to)).slice(0,12);
@@ -751,9 +773,10 @@ function chooseComputerMove(player,level,moves,target){
   const repeats=recent.filter(h=>h.to===i).length;
   const reverse=recent[0]&&recent[0].from===i?1:0;
   const incoming=damageMap.get(i)||0;
+  const lanePenalty=laneThreats.has(i)?1800:0;
   const progress=currentDistance-routeDistance;
   const noProgress=progress<=0?1:0;
-  const score=routeDistance*42+manhattan(i,target)*2+repeats*34+reverse*55+incoming*10+(loopCells.has(i)?100:0)+noProgress*18;
+  const score=routeDistance*42+manhattan(i,target)*2+repeats*34+reverse*55+incoming*10+lanePenalty+(loopCells.has(i)?100:0)+noProgress*18;
   return {i,score,progress};
  }).sort((x,y)=>x.score-y.score||x.i-y.i);
  if(scored.length>1&&scored[0].progress<=0&&scored.every(x=>x.progress<=0)){
@@ -1082,7 +1105,7 @@ function startGame(){
 function reset(){state.phase=1;state.selectedPiece=null;state.aimingCannonId=null;state.cannonOrders={};state.projectilePositions=[];state.actionLocked=false;state.computerBusy=false;state.aiPasses=0;state.gameOver=false;state.winner=null;state.endMessage="";state.history=[];state.notation=[];state.copyMessage="";state.playerPositions={Y:null,D:null};state.terrainPieces=[];state.nextTerrainId=1;state.currentTurn="Y";msg("","");render();}
 function renderSteps(){return '<div class="stepper"><div class="step '+(state.phase===1?"active":state.phase>1?"done":"")+'"><span class="step-number">1</span><strong>设置阶段</strong></div><div class="step '+(state.phase===2?"active":state.phase>2?"done":"")+'"><span class="step-number">2</span><strong>摆棋阶段</strong></div><div class="step '+(state.phase===3?"active":"")+'"><span class="step-number">3</span><strong>走棋阶段</strong></div></div>';}
 function renderHeader(){
- let h='<header class="header"><div class="brand"><div class="brand-mark">路</div><div><h1>路墙源大战</h1><p>双人回合制棋盘 · 浏览器版</p></div></div><div class="version">WEB EDITION · V1.0.2</div></header>'+renderSteps();
+ let h='<header class="header"><div class="brand"><div class="brand-mark">路</div><div><h1>路墙源大战</h1><p>双人回合制棋盘 · 浏览器版</p></div></div><div class="version">WEB EDITION · V1.0.3</div></header>'+renderSteps();
  if(state.phase>1){let pct=state.phase===3?state.timeMinutes/1440*100:0;
  h+='<div class="scoreboard"><div class="score-card"><div class="score-side"><div class="player-chip y">Y</div><div><div class="score-label">Y 方金币</div><div class="score-value">'+fmt(state.config.coinsY)+'<span class="score-unit">金币</span></div></div></div><span class="score-unit">左上方</span></div><div class="timer-card"><div class="timer-label">GAME TIME</div><div class="timer-value">'+clock(state.timeMinutes)+'</div><div class="timer-sub">'+(state.phase===2?"初始时间":("第"+(state.timeCycles+1)+"轮 · 每小时40分钟 · 每步+"+state.config.stepHours+"小时"))+'</div><div class="progress-track"><div class="progress-fill" style="width:'+pct+'%"></div></div></div><div class="score-card right"><div class="score-side"><div class="player-chip d">D</div><div><div class="score-label">D 方金币</div><div class="score-value">'+fmt(state.config.coinsD)+'<span class="score-unit">金币</span></div></div></div><span class="score-unit">右上方</span></div></div>';
  }return h;
@@ -1173,7 +1196,7 @@ function renderReplay(){
  '<section class="panel replay-progress"><div class="replay-progress-head"><strong>棋局进度</strong><span id="replay-progress-label">'+(loaded?state.replayStep+" / "+total:"未载入")+'</span></div><input id="replay-progress" class="replay-range" type="range" min="0" max="'+total+'" value="'+(loaded?state.replayStep:0)+'" '+(loaded?"":"disabled")+'><div class="button-row"><button class="button secondary" data-action="replay-first">开局</button><button class="button secondary" data-action="replay-prev">上一步</button><button class="button secondary" data-action="replay-next">下一步</button><button class="button secondary" data-action="replay-last">最后一步</button></div><p>'+(cur?replayEscape(cur.notation):"等待棋谱")+'</p>'+warnings+'</section>'+
  '<section class="panel replay-notation"><div class="replay-progress-head"><strong>棋谱</strong><span>'+total+' 步</span></div><div class="replay-notation-list">'+items+'</div></section></main>';
 }
-function render(){let h='<div class="app-shell">'+renderHeader();if(state.phase===1)h+=renderSetup();if(state.phase===2)h+=renderStage2();if(state.phase===3)h+=renderStage3();if(state.phase===4)h+=renderReplay();h+='<div class="footer-note">路墙源大战 · V1.0.2 · 本地浏览器运行</div></div>'+renderEnd();root.innerHTML=h;}
+function render(){let h='<div class="app-shell">'+renderHeader();if(state.phase===1)h+=renderSetup();if(state.phase===2)h+=renderStage2();if(state.phase===3)h+=renderStage3();if(state.phase===4)h+=renderReplay();h+='<div class="footer-note">路墙源大战 · V1.0.3 · 本地浏览器运行</div></div>'+renderEnd();root.innerHTML=h;}
 function action(a,t){
  if(a==="enter-replay"){enterReplay();return;}if(a==="replay-load"){state.replayInput=document.getElementById("replay-input").value;replayLoad();return;}if(a==="replay-return"){replayReturn();return;}if(a==="replay-first"){replayStepTo(0);return;}if(a==="replay-prev"){replayStepTo(state.replayStep-1);return;}if(a==="replay-next"){replayStepTo(state.replayStep+1);return;}if(a==="replay-last"){replayStepTo(state.replayFrames.length-1);return;}if(a==="start-placement"){startPlacement();return;}
  if(a==="back-setup"||a==="reset-game"){reset();return;}
