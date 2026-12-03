@@ -79,15 +79,15 @@ button{cursor:pointer}
 .side-title{font-size:14px;font-weight:850;margin:0 0 6px}
 .side-copy{font-size:11px;color:var(--muted);line-height:1.6;margin:0 0 14px}
 .piece-list{display:grid;gap:8px}
-.piece-card{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid #304353;border-radius:12px;background:#101c27;min-width:0;user-select:none;touch-action:none;cursor:grab;transition:border .15s,background .15s,transform .15s}
+.piece-card{display:flex;align-items:center;gap:8px;padding:11px 12px;border:1px solid #304353;border-radius:12px;background:#101c27;min-width:0;user-select:none;touch-action:none;cursor:grab;transition:border .15s,background .15s,transform .15s}
 .piece-card:active{cursor:grabbing}
 .piece-card.selected{border-color:#e3b65e;background:#342d20;box-shadow:0 0 0 2px #e3b65e22}
 .piece-card.placed{cursor:grab;opacity:.92}
 .piece-icon{width:35px;height:35px;display:grid;place-items:center;flex:none;border-radius:10px;background:#243541;font-size:21px}
 .piece-card.player-y .piece-icon{background:#2788e8;color:#fff;font-weight:950}
 .piece-card.player-d .piece-icon{background:#df4b4b;color:#fff;font-weight:950}
-.piece-name{font-size:12px;font-weight:800}
-.piece-desc{font-size:10px;color:var(--muted);margin-top:3px}
+.piece-name{font-size:15px;font-weight:850;line-height:1.25}
+.piece-desc{font-size:12px;color:var(--muted);margin-top:4px;line-height:1.35}
 .piece-status{margin-left:auto;font-size:10px;color:#91d9ae;white-space:nowrap}
 .board-panel{padding:17px;min-width:0}
 .board-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:13px}
@@ -107,8 +107,8 @@ button{cursor:pointer}
 .cell.target-hover{outline:2px solid #fff;outline-offset:1px}
 .cell-stamp{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:1px;user-select:none;touch-action:none;cursor:grab;max-width:100%}
 .cell-stamp:active{cursor:grabbing}
-.cell-icon{font-size:clamp(17px,2vw,25px);line-height:1.1;filter:drop-shadow(0 2px 2px #0005)}
-.cell-name{font-size:9px;font-weight:800;color:#f4f5ed;text-shadow:0 1px 2px #0009}
+.cell-icon{display:none}
+.cell-name{font-size:clamp(12px,1.15vw,15px);font-weight:900;line-height:1.2;color:#f4f5ed;text-shadow:0 1px 2px #0009}
 .cell-empty-mark{font-size:15px;color:#607583;opacity:.5}
 .tokens{display:flex;gap:3px;align-items:center;justify-content:center;position:absolute;right:3px;top:3px}
 .player-token{width:23px;height:23px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:950;color:#1c1b16;background:linear-gradient(145deg,#ffe8aa,#e3a23b);border:2px solid #fff2c9;box-shadow:0 3px 9px #0008;cursor:grab;touch-action:none;z-index:2}
@@ -150,7 +150,7 @@ button{cursor:pointer}
 .player-chip{color:#fff;background:linear-gradient(145deg,#4db4ff,#1765c7)}.player-chip.y{background:linear-gradient(145deg,#4db4ff,#1765c7)}.player-chip.d{background:linear-gradient(145deg,#ff8b85,#c52f38)}
 .player-token{color:#fff;background:linear-gradient(145deg,#4db4ff,#1765c7);border-color:#d9efff}.player-token.y{background:linear-gradient(145deg,#4db4ff,#1765c7);border-color:#d9efff}.player-token.d{background:linear-gradient(145deg,#ff8b85,#c52f38);border-color:#ffe0df}
 .cell-stamp.owner-y{border:1px solid #4ba9ff;border-radius:7px;padding:2px;background:#14528b55}.cell-stamp.owner-d{border:1px solid #ff7777;border-radius:7px;padding:2px;background:#8d292955}.cell.owner-y{border-color:#398bd0}.cell.owner-d{border-color:#bd4b50}
-.durability-wrap{display:flex;flex-direction:column;align-items:stretch;gap:2px;width:100%;max-width:48px}.durability-bar{display:block;width:100%;height:5px;background:#263744;border-radius:8px;overflow:hidden;flex:none}.durability-bar i{display:block;height:100%;background:linear-gradient(90deg,#ef8b59,#f3d078);border-radius:8px}.durability-wrap small{font-size:7px;color:#fff;white-space:nowrap;text-align:center;line-height:1}
+.durability-wrap{display:flex;flex-direction:column;align-items:stretch;gap:3px;width:100%;max-width:66px}.durability-bar{display:block;width:100%;height:7px;background:#263744;border-radius:8px;overflow:hidden;flex:none}.durability-bar i{display:block;height:100%;background:linear-gradient(90deg,#ef8b59,#f3d078);border-radius:8px}.durability-wrap small{font-size:9px;color:#fff;white-space:nowrap;text-align:center;line-height:1.1}
 .direction-grid{display:grid;grid-template-columns:repeat(3,38px);gap:5px;justify-content:center}.direction-grid button{padding:7px 0;font-size:18px}.projectile{position:absolute;z-index:4;font-size:27px;filter:drop-shadow(0 0 8px #ffd45e);animation:projectile-pulse .2s infinite alternate}@keyframes projectile-pulse{from{transform:scale(.8)}to{transform:scale(1.2)}}
 
 .cell.lit{box-shadow:inset 0 0 0 1px #f8d879,0 0 13px #f2c85a55;background-image:radial-gradient(circle at 50% 45%,#ffe9a44a,transparent 78%)}
@@ -186,14 +186,14 @@ button{cursor:pointer}
 .replay-stage-grid .board-scroll{overflow:visible;padding:2px}
 .replay-stage-grid .board{width:min(100%,calc(var(--cols)*38px));min-width:0;grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:3px}
 .replay-stage-grid .cell{min-width:0;min-height:0;padding:1px;border-radius:6px}
-.replay-stage-grid .cell-icon{font-size:clamp(11px,1.25vw,18px)}
-.replay-stage-grid .cell-name{font-size:7px;line-height:1}
+.replay-stage-grid .cell-icon{display:none}
+.replay-stage-grid .cell-name{font-size:clamp(9px,.9vw,12px);line-height:1.15;font-weight:900}
 .replay-stage-grid .cell-empty-mark{font-size:11px}
 .replay-stage-grid .tokens{right:1px;top:1px;gap:1px}
 .replay-stage-grid .player-token{width:16px;height:16px;border-width:1px;font-size:8px}
-.replay-stage-grid .durability-wrap{max-width:30px;gap:1px}
-.replay-stage-grid .durability-bar{height:3px}
-.replay-stage-grid .durability-wrap small{font-size:5px}
+.replay-stage-grid .durability-wrap{max-width:48px;gap:2px}
+.replay-stage-grid .durability-bar{height:5px}
+.replay-stage-grid .durability-wrap small{font-size:7px}
 .replay-stage-grid .board-note{font-size:9px;margin-top:5px}
 .replay-stage-grid .replay-analysis{padding:12px;display:flex;flex-direction:column;justify-content:center}
 .replay-analysis-row{grid-template-columns:minmax(0,1fr) 96px;gap:8px;align-items:center}
@@ -1145,7 +1145,7 @@ function startGame(){
 function reset(){state.phase=1;state.selectedPiece=null;state.aimingCannonId=null;state.cannonOrders={};state.projectilePositions=[];state.actionLocked=false;state.computerBusy=false;state.aiPasses=0;state.gameOver=false;state.winner=null;state.endMessage="";state.history=[];state.notation=[];state.copyMessage="";state.playerPositions={Y:null,D:null};state.terrainPieces=[];state.nextTerrainId=1;state.currentTurn="Y";msg("","");render();}
 function renderSteps(){return '<div class="stepper"><div class="step '+(state.phase===1?"active":state.phase>1?"done":"")+'"><span class="step-number">1</span><strong>设置阶段</strong></div><div class="step '+(state.phase===2?"active":state.phase>2?"done":"")+'"><span class="step-number">2</span><strong>摆棋阶段</strong></div><div class="step '+(state.phase===3?"active":"")+'"><span class="step-number">3</span><strong>走棋阶段</strong></div></div>';}
 function renderHeader(){
- let h='<header class="header"><div class="brand"><div class="brand-mark">路</div><div><h1>路墙源大战</h1><p>双人回合制棋盘 · 浏览器版</p></div></div><div class="version">WEB EDITION · V1.0.6</div></header>'+renderSteps();
+ let h='<header class="header"><div class="brand"><div class="brand-mark">路</div><div><h1>路墙源大战</h1><p>双人回合制棋盘 · 浏览器版</p></div></div><div class="version">WEB EDITION · V1.0.7</div></header>'+renderSteps();
  if(state.phase>1){let pct=state.phase===3?state.timeMinutes/1440*100:0;
  h+='<div class="scoreboard"><div class="score-card"><div class="score-side"><div class="player-chip y">Y</div><div><div class="score-label">Y 方金币</div><div class="score-value">'+fmt(state.config.coinsY)+'<span class="score-unit">金币</span></div></div></div><span class="score-unit">左上方</span></div><div class="timer-card"><div class="timer-label">GAME TIME</div><div class="timer-value">'+clock(state.timeMinutes)+'</div><div class="timer-sub">'+(state.phase===2?"初始时间":("第"+(state.timeCycles+1)+"轮 · 每小时40分钟 · 每步+"+state.config.stepHours+"小时"))+'</div><div class="progress-track"><div class="progress-fill" style="width:'+pct+'%"></div></div></div><div class="score-card right"><div class="score-side"><div class="player-chip d">D</div><div><div class="score-label">D 方金币</div><div class="score-value">'+fmt(state.config.coinsD)+'<span class="score-unit">金币</span></div></div></div><span class="score-unit">右上方</span></div></div>';
  }return h;
@@ -1171,7 +1171,7 @@ function renderCell(i){
  (state.phase===3&&state.selectedPiece===state.currentTurn&&near(state.playerPositions[state.currentTurn],false).includes(i)&&walkable(i))||
  (state.phase===3&&state.selectedPiece&&state.selectedPiece.startsWith("buy-")&&near(state.playerPositions[state.currentTurn],true).includes(i)&&!t);
  let owner=t&&t.owner?" owner-"+t.owner.toLowerCase():"",publicClass=t&&!t.owner?" public-piece":"",lit=isNightTime()&&isIlluminated(i),inside="";
- if(t){inside='<div class="cell-stamp'+owner+publicClass+'" data-piece-id="'+t.id+'">'+((state.phase===2||state.phase===3)?"":'<span class="cell-icon">'+type.icon+'</span>')+'<span class="cell-name">'+type.name+'</span>';
+ if(t){inside='<div class="cell-stamp'+owner+publicClass+'" data-piece-id="'+t.id+'">'++'<span class="cell-name">'+type.name+'</span>';
   if(t.maxDurability>0){let pct=Math.max(0,Math.min(100,t.durability/t.maxDurability*100));inside+='<span class="durability-wrap"><span class="durability-bar"><i style="width:'+pct+'%"></i></span><small>'+Math.max(0,t.durability)+'/'+t.maxDurability+'</small></span>';}
   inside+='</div>';
  }else inside='<span class="cell-empty-mark">＋</span>';
@@ -1182,7 +1182,7 @@ function renderCell(i){
 function renderBoard(){let a=[];for(let i=0;i<state.config.cols*state.config.rows;i++)a.push(renderCell(i));let ready=usableCannons(state.currentTurn).filter(c=>state.cannonOrders[c.id]).length;let toolbar=state.phase===3?'<div class="board-actions"><button class="button '+(state.selectedPiece==="demolish"?"danger":"secondary")+'" data-action="demolish-mode">拆除周围棋子（返还60%）</button>'+(usableCannons(state.currentTurn).length?'<button class="button primary" data-action="fire-salvo" '+(ready?"":"disabled")+'">发射已选炮弹（'+ready+' 门）</button>':'')+'</div>':"";return '<section class="panel board-panel '+(state.phase===4?"replay-board-panel":"") +'">'+toolbar+'<div class="board-heading"><h2>棋盘</h2><span>'+state.config.cols+' 列 × '+state.config.rows+' 行</span></div><div class="board-scroll"><div class="board" style="--cols:'+state.config.cols+'">'+a.join("")+'</div></div><div class="board-note">金色高亮为当前可操作格；摆棋阶段免费，第三阶段购买、拆除、移动、开炮都消耗一步。</div></section>';}
 function card(id){
  let m=meta(id),palette=id.startsWith("palette-"),placed=!palette&&position(id)!==null,selected=state.selectedPiece===id;
- return '<div class="piece-card '+m.cls+(selected?" selected":"")+(placed?" placed":"")+'" '+((palette||!placed)?'data-piece-id="'+id+'"':"")+'><div class="piece-icon">'+m.icon+'</div><div><div class="piece-name">'+(palette?id.slice(8)+" · ":"")+m.name+'</div><div class="piece-desc">'+(palette?"无限供应":m.name)+'</div></div><span class="piece-status">'+(palette?"无限供应":placed?"已放置":"待摆放")+'</span></div>';
+ return '<div class="piece-card '+m.cls+(selected?" selected":"")+(placed?" placed":"")+'" '+((palette||!placed)?'data-piece-id="'+id+'"':"")+'><div><div class="piece-name">'+(palette?id.slice(8)+" · ":"")+m.name+'</div><div class="piece-desc">'+(palette?"无限供应":m.name)+'</div></div><span class="piece-status">'+(palette?"无限供应":placed?"已放置":"待摆放")+'</span></div>';
 }
 function renderStage2(){
  let ids=[1,2,3,4,5,6].map(n=>"palette-"+n).concat(["Y","D"]),ready=playersReady();
@@ -1191,7 +1191,7 @@ function renderStage2(){
 }
 function history(){if(!state.history.length)return '<div class="history-empty">还没有行动记录。</div>';return '<div class="history">'+state.history.slice(0,12).map(h=>'<div class="history-item"><b>'+h.player+'</b><span>'+h.action+'</span><span style="margin-left:auto">第'+(h.cycle+1)+'轮 '+h.time+'</span></div>').join("")+'</div>';}
 function renderStage3(){
- let p=state.currentTurn,buy=state.config.tiles.map(n=>'<div class="piece-card '+TYPES[n].cls+(state.selectedPiece==="buy-"+n?" selected":"")+'" data-piece-id="buy-'+n+'"><div class="piece-icon">'+TYPES[n].icon+'</div><div><div class="piece-name">'+TYPES[n].name+'</div><div class="piece-desc">购买放置 · '+COST[n]+'金币</div></div><span class="piece-status">'+(coins(p)>=COST[n]?"可购买":"金币不足")+'</span></div>').join("");
+ let p=state.currentTurn,buy=state.config.tiles.map(n=>'<div class="piece-card '+TYPES[n].cls+(state.selectedPiece==="buy-"+n?" selected":"")+'" data-piece-id="buy-'+n+'"><div><div class="piece-name">'+TYPES[n].name+'</div><div class="piece-desc">购买放置 · '+COST[n]+'金币</div></div><span class="piece-status">'+(coins(p)>=COST[n]?"可购买":"金币不足")+'</span></div>').join("");
  let guns=usableCannons(p).map(c=>{
   const selected=state.cannonOrders[c.id];
   return '<div class="rule-box cannon-order"><strong>炮 · '+cellName(c.position)+'</strong><div class="direction-grid">'+DIRS.map(d=>'<button class="button '+(selected===d[0]?'primary':'secondary')+'" data-cannon-direction="'+c.id+'" data-direction="'+d[0]+'">'+d[1]+'</button>').join("")+'</div><span class="piece-desc">'+(selected?"已选择方向："+DIRS.find(d=>d[0]===selected)[1]:"请选择这门炮的方向")+'</span></div>';
@@ -1236,7 +1236,7 @@ function renderReplay(){
  '<section class="panel replay-progress"><div class="replay-progress-head"><strong>棋局进度</strong><span id="replay-progress-label">'+(loaded?state.replayStep+" / "+total:"未载入")+'</span></div><input id="replay-progress" class="replay-range" type="range" min="0" max="'+total+'" value="'+(loaded?state.replayStep:0)+'" '+(loaded?"":"disabled")+'><div class="button-row"><button class="button secondary" data-action="replay-first">开局</button><button class="button secondary" data-action="replay-prev">上一步</button><button class="button secondary" data-action="replay-next">下一步</button><button class="button secondary" data-action="replay-last">最后一步</button></div><p>'+(cur?replayEscape(cur.notation):"等待棋谱")+'</p>'+warnings+'</section>'+
  '<section class="panel replay-notation"><div class="replay-progress-head"><strong>棋谱</strong><span>'+total+' 步</span></div><div class="replay-notation-list">'+items+'</div></section></main>';
 }
-function render(){let h='<div class="app-shell">'+renderHeader();if(state.phase===1)h+=renderSetup();if(state.phase===2)h+=renderStage2();if(state.phase===3)h+=renderStage3();if(state.phase===4)h+=renderReplay();h+='<div class="footer-note">路墙源大战 · V1.0.6 · 本地浏览器运行</div></div>'+renderEnd();root.innerHTML=h;}
+function render(){let h='<div class="app-shell">'+renderHeader();if(state.phase===1)h+=renderSetup();if(state.phase===2)h+=renderStage2();if(state.phase===3)h+=renderStage3();if(state.phase===4)h+=renderReplay();h+='<div class="footer-note">路墙源大战 · V1.0.7 · 本地浏览器运行</div></div>'+renderEnd();root.innerHTML=h;}
 function action(a,t){
  if(a==="enter-replay"){enterReplay();return;}if(a==="replay-load"){state.replayInput=document.getElementById("replay-input").value;replayLoad();return;}if(a==="replay-return"){replayReturn();return;}if(a==="replay-first"){replayStepTo(0);return;}if(a==="replay-prev"){replayStepTo(state.replayStep-1);return;}if(a==="replay-next"){replayStepTo(state.replayStep+1);return;}if(a==="replay-last"){replayStepTo(state.replayFrames.length-1);return;}if(a==="start-placement"){startPlacement();return;}
  if(a==="back-setup"||a==="reset-game"){reset();return;}
