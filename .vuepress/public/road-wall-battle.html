@@ -175,11 +175,55 @@ button{cursor:pointer}
 .notation-record{min-height:90px;max-height:240px;overflow:auto;margin:0;padding:12px;border:1px solid #2b3b4c;border-radius:11px;background:#0c1721;color:#e7f0f7;font:12px/1.8 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 
 .copy-status{font-size:12px;color:#b8c8d4;line-height:1.6;margin:8px 0 14px}
-.replay-layout{display:grid;gap:14px}.replay-import,.replay-progress,.replay-notation,.replay-analysis{padding:17px}.replay-input{width:100%;min-height:110px;background:#0c1721;color:#fff;border:1px solid #354b5c;padding:12px;border-radius:10px}.replay-range{width:100%;accent-color:#65a9e7}.replay-notation-list{display:flex;flex-wrap:wrap;gap:5px;max-height:200px;overflow:auto}.replay-notation-item{background:#101d28;color:#dce8f1;border:1px solid #334a5c;border-radius:7px;padding:6px;font:11px monospace}.replay-notation-item.active{border-color:#f0c66d}.replay-analysis-row{display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:12px}.advantage-svg{width:100%}.adv-grid{stroke:#34495a;stroke-dasharray:4 4}.adv-line{fill:none;stroke:#8ac6f2;stroke-width:3}.adv-cursor{stroke:#f1c96e}.adv-current{fill:#f5d17a}.quality-chip{padding:8px;border-radius:8px;font-weight:900}.quality-mistake{background:#c93636;color:white}.quality-error{background:#e5b949;color:#30230b}.quality-normal{background:#eee;color:#26313a}.quality-precise{background:#39a96b;color:white}.quality-good{background:#2788e8;color:white}.quality-brilliant{background:#8b5bd6;color:white}</style>
+.replay-layout{display:grid;gap:14px}.replay-import,.replay-progress,.replay-notation,.replay-analysis{padding:17px}.replay-input{width:100%;min-height:110px;background:#0c1721;color:#fff;border:1px solid #354b5c;padding:12px;border-radius:10px}.replay-range{width:100%;accent-color:#65a9e7}.replay-notation-list{display:flex;flex-wrap:wrap;gap:5px;max-height:200px;overflow:auto}.replay-notation-item{background:#101d28;color:#dce8f1;border:1px solid #334a5c;border-radius:7px;padding:6px;font:11px monospace}.replay-notation-item.active{border-color:#f0c66d}.replay-analysis-row{display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:12px}.advantage-svg{width:100%}.adv-grid{stroke:#34495a;stroke-dasharray:4 4}.adv-line{fill:none;stroke:#8ac6f2;stroke-width:3}.adv-cursor{stroke:#f1c96e}.adv-current{fill:#f5d17a}.quality-chip{padding:8px;border-radius:8px;font-weight:900}.quality-mistake{background:#c93636;color:white}.quality-error{background:#e5b949;color:#30230b}.quality-normal{background:#eee;color:#26313a}.quality-precise{background:#39a96b;color:white}.quality-good{background:#2788e8;color:white}.quality-brilliant{background:#8b5bd6;color:white}
+/* Replay workspace: keep the board and evaluation chart visible together. */
+.replay-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.replay-import,.replay-progress,.replay-notation,.replay-analysis{padding:12px;min-width:0}
+.replay-import .replay-input{min-height:76px;max-height:130px}
+.replay-stage-grid{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(270px,.92fr);gap:10px;align-items:stretch;min-width:0}
+.replay-stage-grid .board-panel{padding:10px;min-width:0}
+.replay-stage-grid .board-scroll{overflow:visible;padding:2px}
+.replay-stage-grid .board{width:min(100%,calc(var(--cols)*38px));min-width:0;grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:3px}
+.replay-stage-grid .cell{min-width:0;min-height:0;padding:1px;border-radius:6px}
+.replay-stage-grid .cell-icon{font-size:clamp(11px,1.25vw,18px)}
+.replay-stage-grid .cell-name{font-size:7px;line-height:1}
+.replay-stage-grid .cell-empty-mark{font-size:11px}
+.replay-stage-grid .tokens{right:1px;top:1px;gap:1px}
+.replay-stage-grid .player-token{width:16px;height:16px;border-width:1px;font-size:8px}
+.replay-stage-grid .durability-wrap{max-width:30px;gap:1px}
+.replay-stage-grid .durability-bar{height:3px}
+.replay-stage-grid .durability-wrap small{font-size:5px}
+.replay-stage-grid .board-note{font-size:9px;margin-top:5px}
+.replay-stage-grid .replay-analysis{padding:12px;display:flex;flex-direction:column;justify-content:center}
+.replay-analysis-row{grid-template-columns:minmax(0,1fr) 96px;gap:8px;align-items:center}
+.advantage-svg{display:block;width:100%;height:auto;max-height:180px}
+.advantage-value{font-size:18px}
+.quality-chip{min-width:74px;padding:7px 9px;font-size:12px}
+.replay-progress-head{margin-bottom:8px}
+.replay-notation-list{max-height:150px}
+.replay-notation-item{padding:4px 6px;font-size:10px}
+@media(max-width:850px){
+ .replay-stage-grid{grid-template-columns:minmax(0,1fr)}
+ .replay-stage-grid .board{width:min(100%,calc(var(--cols)*38px))}
+ .replay-analysis-row{grid-template-columns:minmax(0,1fr) 110px}
+ .advantage-svg{max-height:150px}
+}
+@media(max-width:520px){
+ .replay-stage-grid .board{width:100%;min-width:0}
+ .replay-stage-grid .cell-icon{font-size:clamp(9px,2.7vw,15px)}
+ .replay-stage-grid .cell-name{font-size:6px}
+ .replay-stage-grid .player-token{width:13px;height:13px;font-size:7px}
+ .replay-analysis-row{grid-template-columns:minmax(0,1fr) 94px}
+ .replay-progress,.replay-notation,.replay-analysis,.replay-import{padding:10px}
+ .replay-nav .button{padding:7px 9px;font-size:10px}
+}
+
+</style>
 </head>
 <body>
 <div id="app"></div>
 <script>
+
 
 
 
@@ -935,7 +979,7 @@ function renderCell(i){
  if(state.projectilePositions.includes(i))inside+='<span class="projectile">✹</span>';
  return '<button type="button" class="cell '+(type?type.cls:"empty")+owner+publicClass+(lit?" lit":"")+(type&&type.cls==="lamp"&&isNightTime()&&isLampActivated(t)?" lamp-lit":"")+(legal?" legal":"")+'" data-cell="'+i+'">'+inside+'</button>';
 }
-function renderBoard(){let a=[];for(let i=0;i<state.config.cols*state.config.rows;i++)a.push(renderCell(i));let ready=usableCannons(state.currentTurn).filter(c=>state.cannonOrders[c.id]).length;let toolbar=state.phase===3?'<div class="board-actions"><button class="button '+(state.selectedPiece==="demolish"?"danger":"secondary")+'" data-action="demolish-mode">拆除周围棋子（返还60%）</button>'+(usableCannons(state.currentTurn).length?'<button class="button primary" data-action="fire-salvo" '+(ready?"":"disabled")+'">发射已选炮弹（'+ready+' 门）</button>':'')+'</div>':"";return '<section class="panel board-panel">'+toolbar+'<div class="board-heading"><h2>棋盘</h2><span>'+state.config.cols+' 列 × '+state.config.rows+' 行</span></div><div class="board-scroll"><div class="board" style="--cols:'+state.config.cols+'">'+a.join("")+'</div></div><div class="board-note">金色高亮为当前可操作格；摆棋阶段免费，第三阶段购买、拆除、移动、开炮都消耗一步。</div></section>';}
+function renderBoard(){let a=[];for(let i=0;i<state.config.cols*state.config.rows;i++)a.push(renderCell(i));let ready=usableCannons(state.currentTurn).filter(c=>state.cannonOrders[c.id]).length;let toolbar=state.phase===3?'<div class="board-actions"><button class="button '+(state.selectedPiece==="demolish"?"danger":"secondary")+'" data-action="demolish-mode">拆除周围棋子（返还60%）</button>'+(usableCannons(state.currentTurn).length?'<button class="button primary" data-action="fire-salvo" '+(ready?"":"disabled")+'">发射已选炮弹（'+ready+' 门）</button>':'')+'</div>':"";return '<section class="panel board-panel '+(state.phase===4?"replay-board-panel":"") +'">'+toolbar+'<div class="board-heading"><h2>棋盘</h2><span>'+state.config.cols+' 列 × '+state.config.rows+' 行</span></div><div class="board-scroll"><div class="board" style="--cols:'+state.config.cols+'">'+a.join("")+'</div></div><div class="board-note">金色高亮为当前可操作格；摆棋阶段免费，第三阶段购买、拆除、移动、开炮都消耗一步。</div></section>';}
 function card(id){
  let m=meta(id),palette=id.startsWith("palette-"),placed=!palette&&position(id)!==null,selected=state.selectedPiece===id;
  return '<div class="piece-card '+m.cls+(selected?" selected":"")+(placed?" placed":"")+'" '+((palette||!placed)?'data-piece-id="'+id+'"':"")+'><div class="piece-icon">'+m.icon+'</div><div><div class="piece-name">'+(palette?id.slice(8)+" · ":"")+m.name+'</div><div class="piece-desc">'+(palette?"无限供应":m.name)+'</div></div><span class="piece-status">'+(palette?"无限供应":placed?"已放置":"待摆放")+'</span></div>';
@@ -986,7 +1030,11 @@ function renderReplay(){
  const f=state.replayFrames,loaded=f.length>0,total=Math.max(0,f.length-1),cur=loaded?f[state.replayStep]:null,q=cur?cur.quality:["等待棋谱","quality-normal"],adv=cur?cur.adv:0;
  const advantage=adv>2?"Y优 "+adv:adv< -2?"D优 "+Math.abs(adv):"均势 0";
  const items=loaded?f.slice(1).map((x,i)=>'<button class="replay-notation-item '+(state.replayStep===i+1?"active":"")+'" data-replay-step="'+(i+1)+'">'+replayEscape(x.notation)+'</button>').join(""):'载入棋谱后显示';
- return '<main class="replay-layout"><section class="panel replay-import"><div class="eyebrow">PHASE 04 / REPLAY</div><h2 class="section-heading">复盘棋局</h2><textarea id="replay-input" class="replay-input" rows="5" placeholder="粘贴完整棋谱">'+replayEscape(state.replayInput)+'</textarea>'+(state.replayError?'<div class="error">'+state.replayError+'</div>':"")+'<div class="button-row"><button class="button primary" data-action="replay-load">载入棋谱</button><button class="button secondary" data-action="replay-return">返回摆棋</button></div></section>'+renderBoard()+'<section class="panel replay-progress"><strong>棋局进度</strong><span id="replay-progress-label">'+(loaded?state.replayStep+" / "+total:"未载入")+'</span><input id="replay-progress" class="replay-range" type="range" min="0" max="'+total+'" value="'+(loaded?state.replayStep:0)+'" '+(loaded?"":"disabled")+'><div class="button-row"><button class="button secondary" data-action="replay-first">开局</button><button class="button secondary" data-action="replay-prev">上一步</button><button class="button secondary" data-action="replay-next">下一步</button><button class="button secondary" data-action="replay-last">最后一步</button></div><p>'+(cur?cur.notation:"等待棋谱")+'</p>'+(state.replayWarnings.length?'<div class="replay-warning">规则异常：'+state.replayWarnings.slice(0,3).join("；")+'</div>':"")+'</section><section class="panel replay-notation"><strong>棋谱</strong><div class="replay-notation-list">'+items+'</div></section><section class="panel replay-analysis"><strong>优势图</strong><div class="replay-analysis-row"><div>'+replayChart()+'</div><div class="replay-analysis-summary"><div class="advantage-value">'+advantage+'</div><div class="quality-chip '+q[1]+'">'+q[0]+'</div></div></div></section></main>';
+ const warnings=state.replayWarnings.length?'<div class="replay-warning">规则异常：'+replayEscape(state.replayWarnings.slice(0,3).join("；"))+'</div>':"";
+ return '<main class="replay-layout"><section class="panel replay-import"><div class="eyebrow">PHASE 04 / REPLAY</div><h2 class="section-heading">复盘棋局</h2><textarea id="replay-input" class="replay-input" rows="3" placeholder="粘贴完整棋谱">'+replayEscape(state.replayInput)+'</textarea>'+(state.replayError?'<div class="error">'+replayEscape(state.replayError)+'</div>':"")+'<div class="button-row"><button class="button primary" data-action="replay-load">载入棋谱</button><button class="button secondary" data-action="replay-return">返回摆棋</button></div></section>'+
+ '<div class="replay-stage-grid">'+renderBoard()+'<section class="panel replay-analysis"><div class="replay-progress-head"><strong>优势图</strong><span>Y 优势向上 · D 优势向下</span></div><div class="replay-analysis-row"><div>'+replayChart()+'</div><div class="replay-analysis-summary"><div class="advantage-value">'+advantage+'</div><div class="quality-chip '+q[1]+'">'+q[0]+'</div><span class="quality-caption">'+(cur&&cur.step?"第 "+cur.step+" 步":"开局")+'</span></div></div></section></div>'+
+ '<section class="panel replay-progress"><div class="replay-progress-head"><strong>棋局进度</strong><span id="replay-progress-label">'+(loaded?state.replayStep+" / "+total:"未载入")+'</span></div><input id="replay-progress" class="replay-range" type="range" min="0" max="'+total+'" value="'+(loaded?state.replayStep:0)+'" '+(loaded?"":"disabled")+'><div class="button-row"><button class="button secondary" data-action="replay-first">开局</button><button class="button secondary" data-action="replay-prev">上一步</button><button class="button secondary" data-action="replay-next">下一步</button><button class="button secondary" data-action="replay-last">最后一步</button></div><p>'+(cur?replayEscape(cur.notation):"等待棋谱")+'</p>'+warnings+'</section>'+
+ '<section class="panel replay-notation"><div class="replay-progress-head"><strong>棋谱</strong><span>'+total+' 步</span></div><div class="replay-notation-list">'+items+'</div></section></main>';
 }
 function render(){let h='<div class="app-shell">'+renderHeader();if(state.phase===1)h+=renderSetup();if(state.phase===2)h+=renderStage2();if(state.phase===3)h+=renderStage3();if(state.phase===4)h+=renderReplay();h+='<div class="footer-note">路墙源大战 · V1.8.4 · 本地浏览器运行</div></div>'+renderEnd();root.innerHTML=h;}
 function action(a,t){
@@ -1033,6 +1081,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
