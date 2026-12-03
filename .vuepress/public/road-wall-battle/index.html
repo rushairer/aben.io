@@ -260,6 +260,7 @@ button{cursor:pointer}
 
 
 
+
 (function(){
 "use strict";
 const TYPES={1:{name:"路",icon:"🛣️",cls:"road",max:0},2:{name:"墙",icon:"🧱",cls:"wall",max:300},3:{name:"源",icon:"🔋",cls:"source",max:0},4:{name:"炮",icon:"🎯",cls:"cannon",max:0},5:{name:"灯",icon:"💡",cls:"lamp",max:0},6:{name:"家",icon:"🏠",cls:"home",max:500}};
@@ -583,18 +584,21 @@ function chooseComputerDemolition(player,moveOptions){
  return candidates.length?candidates[0].tile:null;
 }
 function recentMovementLoopCells(player){
- const moves=state.history.filter(h=>h.player===player&&h.action==="移动"&&Number.isInteger(h.from)&&Number.isInteger(h.to)).slice(0,8);
- const cells=new Set();
- if(moves.length>=4){
-  const [a,b,c,d]=moves;
-  const alternating=a.from===c.from&&a.to===c.to&&b.from===d.from&&b.to===d.to&&a.from===b.to&&a.to===b.from;
-  if(alternating){cells.add(a.from);cells.add(a.to);}
+ const moves=state.history.filter(h=>h.player===player&&h.action==="移动"&&Number.isInteger(h.from)&&Number.isInteger(h.to)).slice(0,12);
+ const cells=new Set(),visits=new Map();
+ for(const m of moves)visits.set(m.to,(visits.get(m.to)||0)+1);
+ for(const [index,count] of visits)if(count>=3)cells.add(index);
+ for(const period of [2,3]){
+  if(moves.length<period*2)continue;
+  let repeats=true;
+  for(let i=0;i<period;i++){
+   const first=moves[i],again=moves[i+period];
+   if(first.from!==again.from||first.to!==again.to){repeats=false;break;}
+  }
+  if(repeats)for(let i=0;i<period;i++){cells.add(moves[i].from);cells.add(moves[i].to);}
  }
- if(moves.length>=6){
-  const visits=new Map();
-  for(const move of moves)visits.set(move.to,(visits.get(move.to)||0)+1);
-  for(const [index,count] of visits)if(count>=3)cells.add(index);
- }
+ const edges=new Map();
+ for(const m of moves){const k=Math.min(m.from,m.to)+":"+Math.max(m.from,m.to);edges.set(k,(edges.get(k)||0)+1);if(edges.get(k)>=3){cells.add(m.from);cells.add(m.to);}}
  return cells;
 }
 function findStrategicPath(start,target,player){
@@ -653,24 +657,33 @@ function findStrategicPath(start,target,player){
 }
 function chooseComputerMove(player,level,moves,target){
  if(!moves.length)return null;
- const damageMap=enemyCannonDamageMap(player,12),safe=moves.filter(i=>computerSafeAt(i,player,damageMap));
+ const damageMap=enemyCannonDamageMap(player,12);
+ const safe=moves.filter(i=>computerSafeAt(i,player,damageMap));
  if(!safe.length)return null;
  const loopCells=recentMovementLoopCells(player);
  const nonLoop=safe.filter(i=>!loopCells.has(i));
  const clear=nonLoop.filter(i=>(damageMap.get(i)||0)===0);
  const safeClear=safe.filter(i=>(damageMap.get(i)||0)===0);
  const pool=clear.length?clear:nonLoop.length?nonLoop:safeClear.length?safeClear:safe;
- const current=state.playerPositions[player],route=findStrategicPath(current,target,player);
- if(route&&route.length===1)return null;
- if(route&&route.length>1&&pool.includes(route[1]))return route[1];
- const recent=state.history.filter(h=>h.player===player&&h.action==="移动"&&Number.isInteger(h.to)).slice(0,8);
+ const current=state.playerPositions[player],currentRoute=findStrategicPath(current,target,player);
+ const currentDistance=currentRoute?currentRoute.length-1:manhattan(current,target);
+ const recent=state.history.filter(h=>h.player===player&&h.action==="移动"&&Number.isInteger(h.to)).slice(0,12);
  const scored=pool.map(i=>{
+  const route=findStrategicPath(i,target,player);
+  const routeDistance=route?route.length-1:manhattan(i,target)+8;
   const repeats=recent.filter(h=>h.to===i).length;
   const reverse=recent[0]&&recent[0].from===i?1:0;
   const incoming=damageMap.get(i)||0;
-  return {i,score:manhattan(i,target)*10+repeats*24+reverse*45+incoming*8+(loopCells.has(i)?80:0)};
- }).sort((x,y)=>x.score-y.score);
- const count=level===1?scored.length:level===2?Math.max(1,Math.ceil(scored.length*.75)):level===3?Math.min(2,scored.length):1;
+  const progress=currentDistance-routeDistance;
+  const noProgress=progress<=0?1:0;
+  const score=routeDistance*42+manhattan(i,target)*2+repeats*34+reverse*55+incoming*10+(loopCells.has(i)?100:0)+noProgress*18;
+  return {i,score,progress};
+ }).sort((x,y)=>x.score-y.score||x.i-y.i);
+ if(scored.length>1&&scored[0].progress<=0&&scored.every(x=>x.progress<=0)){
+  const advancing=scored.filter(x=>x.progress>0);
+  if(advancing.length)advancing.sort((x,y)=>x.score-y.score);
+ }
+ const count=level===1?scored.length:level===2?Math.max(1,Math.ceil(scored.length*.65)):level===3?Math.min(2,scored.length):1;
  return scored[Math.floor(Math.random()*count)].i;
 }
 function cannonDirectionForAI(cannon,player){
@@ -1084,6 +1097,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
