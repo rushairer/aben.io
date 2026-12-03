@@ -84,8 +84,8 @@ button{cursor:pointer}
 .piece-card.selected{border-color:#e3b65e;background:#342d20;box-shadow:0 0 0 2px #e3b65e22}
 .piece-card.placed{cursor:grab;opacity:.92}
 .piece-icon{width:35px;height:35px;display:grid;place-items:center;flex:none;border-radius:10px;background:#243541;font-size:21px}
-.piece-card.player-y .piece-icon{background:#594323;color:#ffe4a0;font-weight:950}
-.piece-card.player-d .piece-icon{background:#234c65;color:#c2e9ff;font-weight:950}
+.piece-card.player-y .piece-icon{background:#2788e8;color:#fff;font-weight:950}
+.piece-card.player-d .piece-icon{background:#df4b4b;color:#fff;font-weight:950}
 .piece-name{font-size:12px;font-weight:800}
 .piece-desc{font-size:10px;color:var(--muted);margin-top:3px}
 .piece-status{margin-left:auto;font-size:10px;color:#91d9ae;white-space:nowrap}
@@ -112,7 +112,8 @@ button{cursor:pointer}
 .cell-empty-mark{font-size:15px;color:#607583;opacity:.5}
 .tokens{display:flex;gap:3px;align-items:center;justify-content:center;position:absolute;right:3px;top:3px}
 .player-token{width:23px;height:23px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:950;color:#1c1b16;background:linear-gradient(145deg,#ffe8aa,#e3a23b);border:2px solid #fff2c9;box-shadow:0 3px 9px #0008;cursor:grab;touch-action:none;z-index:2}
-.player-token.d{background:linear-gradient(145deg,#c9efff,#65b2df);border-color:#e3f7ff;color:#112433}
+.player-token.y{background:#2788e8;border-color:#b8dcff;color:#fff}
+.player-token.d{background:#df4b4b;border-color:#ffc5c5;color:#fff}
 .player-token.inactive{opacity:.65;filter:saturate(.65)}
 .player-token.active{box-shadow:0 0 0 2px #fff8,0 0 15px #f2d18a99}
 .board-note{font-size:11px;color:var(--muted);margin:7px 2px 0;line-height:1.55}
@@ -257,6 +258,7 @@ button{cursor:pointer}
 
 
 
+
 (function(){
 "use strict";
 const TYPES={1:{name:"路",icon:"🛣️",cls:"road",max:0},2:{name:"墙",icon:"🧱",cls:"wall",max:300},3:{name:"源",icon:"🔋",cls:"source",max:0},4:{name:"炮",icon:"🎯",cls:"cannon",max:0},5:{name:"灯",icon:"💡",cls:"lamp",max:0},6:{name:"家",icon:"🏠",cls:"home",max:500}};
@@ -329,7 +331,7 @@ function placePiece(id,index){
   const other=id==="Y"?"D":"Y";if(state.playerPositions[other]===index){msg("Y 和 D 不能放在同一个格子。","warn");render();return;}
   state.playerPositions[id]=index;msg(id+" 已放置在 "+cellName(index)+"。","good");
  }else if(id.startsWith("palette-")){
-  let type=+id.slice(8);if(!state.config.tiles.includes(type))return;
+  let type=+id.slice(8);
   if(tileAt(index)){msg("该格已有地形棋子。","warn");render();return;}
   terrain(type,index,null);msg("免费放置公共棋子："+TYPES[type].name+"。","good");
  }else{
@@ -971,7 +973,7 @@ function renderCell(i){
  (state.phase===3&&state.selectedPiece===state.currentTurn&&near(state.playerPositions[state.currentTurn],false).includes(i)&&walkable(i))||
  (state.phase===3&&state.selectedPiece&&state.selectedPiece.startsWith("buy-")&&near(state.playerPositions[state.currentTurn],true).includes(i)&&!t);
  let owner=t&&t.owner?" owner-"+t.owner.toLowerCase():"",publicClass=t&&!t.owner?" public-piece":"",lit=isNightTime()&&isIlluminated(i),inside="";
- if(t){inside='<div class="cell-stamp'+owner+publicClass+'" data-piece-id="'+t.id+'"><span class="cell-icon">'+type.icon+'</span><span class="cell-name">'+type.name+'</span>';
+ if(t){inside='<div class="cell-stamp'+owner+publicClass+'" data-piece-id="'+t.id+'">'+((state.phase===2||state.phase===3)?"":'<span class="cell-icon">'+type.icon+'</span>')+'<span class="cell-name">'+type.name+'</span>';
   if(t.maxDurability>0){let pct=Math.max(0,Math.min(100,t.durability/t.maxDurability*100));inside+='<span class="durability-wrap"><span class="durability-bar"><i style="width:'+pct+'%"></i></span><small>'+Math.max(0,t.durability)+'/'+t.maxDurability+'</small></span>';}
   inside+='</div>';
  }else inside='<span class="cell-empty-mark">＋</span>';
@@ -985,7 +987,7 @@ function card(id){
  return '<div class="piece-card '+m.cls+(selected?" selected":"")+(placed?" placed":"")+'" '+((palette||!placed)?'data-piece-id="'+id+'"':"")+'><div class="piece-icon">'+m.icon+'</div><div><div class="piece-name">'+(palette?id.slice(8)+" · ":"")+m.name+'</div><div class="piece-desc">'+(palette?"无限供应":m.name)+'</div></div><span class="piece-status">'+(palette?"无限供应":placed?"已放置":"待摆放")+'</span></div>';
 }
 function renderStage2(){
- let ids=state.config.tiles.map(n=>"palette-"+n).concat(["Y","D"]),ready=playersReady();
+ let ids=[1,2,3,4,5,6].map(n=>"palette-"+n).concat(["Y","D"]),ready=playersReady();
  return '<main class="play-layout"><aside class="panel side-panel"><div class="eyebrow">PHASE 02</div><h2 class="side-title">待摆棋子</h2><p class="side-copy">地形棋子无限供应且免费，第二阶段放置的地形棋子属于公共区域；Y、D 各一枚。</p><div class="button-row"><button class="button '+(state.placementSide==="Y"?"primary":"secondary")+'" data-action="side-y">Y 拆除中心</button><button class="button '+(state.placementSide==="D"?"primary":"secondary")+'" data-action="side-d">D 拆除中心</button></div><div class="piece-list">'+ids.map(card).join("")+'</div><div class="button-row"><button class="button '+(state.selectedPiece==="demolish"?"danger":"ghost")+'" data-action="demolish-mode">拆除周围棋子</button><button class="button ghost" data-action="back-setup">返回设置</button></div></aside>'+renderBoard()+
  '<aside class="panel side-panel right-panel"><div class="eyebrow">PLACEMENT CHECK</div><h2 class="side-title">进入条件</h2><div class="rule-box"><strong>只需满足</strong><ul><li>Y、D 各一枚，必须由玩家手动放在不同的路或家格子上</li><li>地形棋子可不放或放任意数量</li><li>摆棋放置、拆除均免费</li></ul></div><div class="message '+state.messageKind+'">'+(state.message||"放好 Y 和 D 即可开始。")+'</div><div class="button-row"><button class="button primary" data-action="start-game" '+(ready?"":"disabled")+'>进入第三阶段 →</button><button class="button secondary" data-action="enter-replay" '+(ready?"":"disabled")+'>进入第四阶段：复盘 →</button></div></aside></main>';
 }
@@ -1081,6 +1083,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
