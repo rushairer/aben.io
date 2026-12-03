@@ -536,12 +536,43 @@ function chooseSourceBuildCell(player,candidates,routeCells){
 }
 function chooseCannonBuildCell(player,candidates,routeCells){
  const avoid=routeCells||new Set(),target=state.playerPositions[player==="Y"?"D":"Y"];
- const valid=candidates.filter(i=>near(i,false).some(n=>typeAt(n)===3)&&!avoid.has(i))
-  .map(i=>({i,choice:cannonDirectionForAI({position:i},player),risk:enemyCannonLaneRiskAt(i,player,4)}))
-  .filter(x=>x.choice.score>=600&&x.risk<.95)
-  .map(x=>({...x,rank:x.choice.score-x.risk*900-manhattan(x.i,target)*2}));
- valid.sort((a,b)=>b.rank-a.rank||a.i-b.i);
+ const valid=candidates.filter(i=>near(i,false).some(n=>typeAt(n)===3))
+  .map(i=>{
+   const choice=cannonDirectionForAI({position:i},player),risk=enemyCannonLaneRiskAt(i,player,4);
+   const routePenalty=avoid.has(i)?260:0;
+   const alignment=manhattan(i,target);
+   return {i,choice,risk,rank:choice.score-risk*1100-routePenalty-alignment*3};
+  })
+  .filter(x=>x.risk<.95)
+  .sort((a,b)=>b.rank-a.rank||a.i-b.i);
  return valid.length?valid[0].i:null;
+}
+function chooseCannonSiteDemolition(player){
+ const from=state.playerPositions[player];
+ const sources=near(from,true).map(i=>tileAt(i)).filter(t=>t&&t.type===3&&t.owner===player);
+ if(!sources.length)return null;
+ const beforeThreats=enemyCannonThreats(player),candidates=[];
+ for(const source of sources){
+  for(const index of near(source.position,false)){
+   if(!near(from,true).includes(index)||["Y","D"].some(p=>state.playerPositions[p]===index))continue;
+   const tile=tileAt(index);
+   if(!tile||![1,2].includes(tile.type)||!(tile.owner===player||tile.owner===null))continue;
+   const original=state.terrainPieces;
+   let newlyExposes=false;
+   try{
+    state.terrainPieces=original.filter(t=>t.id!==tile.id);
+    newlyExposes=!beforeThreats.has(from)&&enemyCannonThreats(player).has(from);
+   }finally{state.terrainPieces=original;}
+   if(newlyExposes)continue;
+   const laneRisk=enemyCannonLaneRiskAt(index,player,4);
+   if(laneRisk>=.95)continue;
+   const enemy=player==="Y"?"D":"Y";
+   const score=(tile.type===1?300:120)+(tile.owner===player?80:0)-laneRisk*180-manhattan(index,state.playerPositions[enemy])*2;
+   candidates.push({tile,score});
+  }
+ }
+ candidates.sort((a,b)=>b.score-a.score||a.tile.position-b.tile.position);
+ return candidates.length?candidates[0].tile:null;
 }
 function recordedCannonDirection(position,shooter){
  const numbers={1:"ne",2:"e",3:"se",4:"s",5:"sw",6:"w",7:"nw",8:"n"};
@@ -929,17 +960,24 @@ async function runComputerTurn(){
   const routeBeforeBuild=findStrategicPath(from,target,player),routeCells=new Set(routeBeforeBuild?routeBeforeBuild.slice(1,4):[]);
   const adjacent=near(from,true).map(i=>tileAt(i)).filter(Boolean),hasSource=adjacent.some(t=>t.type===3),hasCannon=usableCannons(player).length>0;
   let buildType=null;
-  if(level>=2&&empty.length){
-   if(!hasSource&&state.config.tiles.includes(3)&&coins(player)>=COST[3])buildType=3;
-   else if(hasSource&&!hasCannon&&state.config.tiles.includes(4)&&coins(player)>=COST[4])buildType=4;
-  }
+  // Complete a source-to-cannon battery before spending turns walking away from it.
+  if(hasSource&&!hasCannon&&state.config.tiles.includes(4)&&coins(player)>=COST[4])buildType=4;
+  else if(level>=2&&!hasSource&&empty.length&&state.config.tiles.includes(3)&&coins(player)>=COST[3])buildType=3;
   if(buildType!==null){
    let candidates=empty.slice();
    if(buildType===3){
     candidates=candidates.filter(i=>!enemyCannonThreats(player).has(i)&&!routeCells.has(i));
     const sourceCell=chooseSourceBuildCell(player,candidates,routeCells);
     candidates=sourceCell===null?[]:[sourceCell];
-   }else if(buildType===4)candidates=[chooseCannonBuildCell(player,candidates,routeCells)].filter(i=>i!==null);
+   }else if(buildType===4){
+    const cannonCell=chooseCannonBuildCell(player,candidates,routeCells);
+    candidates=cannonCell===null?[]:[cannonCell];
+    // Do not abandon a powered source just because every usable cannon cell is occupied.
+    if(!candidates.length){
+     const blocker=chooseCannonSiteDemolition(player);
+     if(blocker){const before=state.history.length;demolish(player,blocker.position);if(state.history.length>before)return;}
+    }
+   }
    if(candidates.length){const before=state.history.length;buyPiece(player,buildType,candidates[0]);if(state.history.length>before)return;}
   }
   const route=findStrategicPath(from,target,player);
@@ -1105,7 +1143,7 @@ function startGame(){
 function reset(){state.phase=1;state.selectedPiece=null;state.aimingCannonId=null;state.cannonOrders={};state.projectilePositions=[];state.actionLocked=false;state.computerBusy=false;state.aiPasses=0;state.gameOver=false;state.winner=null;state.endMessage="";state.history=[];state.notation=[];state.copyMessage="";state.playerPositions={Y:null,D:null};state.terrainPieces=[];state.nextTerrainId=1;state.currentTurn="Y";msg("","");render();}
 function renderSteps(){return '<div class="stepper"><div class="step '+(state.phase===1?"active":state.phase>1?"done":"")+'"><span class="step-number">1</span><strong>设置阶段</strong></div><div class="step '+(state.phase===2?"active":state.phase>2?"done":"")+'"><span class="step-number">2</span><strong>摆棋阶段</strong></div><div class="step '+(state.phase===3?"active":"")+'"><span class="step-number">3</span><strong>走棋阶段</strong></div></div>';}
 function renderHeader(){
- let h='<header class="header"><div class="brand"><div class="brand-mark">路</div><div><h1>路墙源大战</h1><p>双人回合制棋盘 · 浏览器版</p></div></div><div class="version">WEB EDITION · V1.0.3</div></header>'+renderSteps();
+ let h='<header class="header"><div class="brand"><div class="brand-mark">路</div><div><h1>路墙源大战</h1><p>双人回合制棋盘 · 浏览器版</p></div></div><div class="version">WEB EDITION · V1.0.5</div></header>'+renderSteps();
  if(state.phase>1){let pct=state.phase===3?state.timeMinutes/1440*100:0;
  h+='<div class="scoreboard"><div class="score-card"><div class="score-side"><div class="player-chip y">Y</div><div><div class="score-label">Y 方金币</div><div class="score-value">'+fmt(state.config.coinsY)+'<span class="score-unit">金币</span></div></div></div><span class="score-unit">左上方</span></div><div class="timer-card"><div class="timer-label">GAME TIME</div><div class="timer-value">'+clock(state.timeMinutes)+'</div><div class="timer-sub">'+(state.phase===2?"初始时间":("第"+(state.timeCycles+1)+"轮 · 每小时40分钟 · 每步+"+state.config.stepHours+"小时"))+'</div><div class="progress-track"><div class="progress-fill" style="width:'+pct+'%"></div></div></div><div class="score-card right"><div class="score-side"><div class="player-chip d">D</div><div><div class="score-label">D 方金币</div><div class="score-value">'+fmt(state.config.coinsD)+'<span class="score-unit">金币</span></div></div></div><span class="score-unit">右上方</span></div></div>';
  }return h;
@@ -1196,7 +1234,7 @@ function renderReplay(){
  '<section class="panel replay-progress"><div class="replay-progress-head"><strong>棋局进度</strong><span id="replay-progress-label">'+(loaded?state.replayStep+" / "+total:"未载入")+'</span></div><input id="replay-progress" class="replay-range" type="range" min="0" max="'+total+'" value="'+(loaded?state.replayStep:0)+'" '+(loaded?"":"disabled")+'><div class="button-row"><button class="button secondary" data-action="replay-first">开局</button><button class="button secondary" data-action="replay-prev">上一步</button><button class="button secondary" data-action="replay-next">下一步</button><button class="button secondary" data-action="replay-last">最后一步</button></div><p>'+(cur?replayEscape(cur.notation):"等待棋谱")+'</p>'+warnings+'</section>'+
  '<section class="panel replay-notation"><div class="replay-progress-head"><strong>棋谱</strong><span>'+total+' 步</span></div><div class="replay-notation-list">'+items+'</div></section></main>';
 }
-function render(){let h='<div class="app-shell">'+renderHeader();if(state.phase===1)h+=renderSetup();if(state.phase===2)h+=renderStage2();if(state.phase===3)h+=renderStage3();if(state.phase===4)h+=renderReplay();h+='<div class="footer-note">路墙源大战 · V1.0.3 · 本地浏览器运行</div></div>'+renderEnd();root.innerHTML=h;}
+function render(){let h='<div class="app-shell">'+renderHeader();if(state.phase===1)h+=renderSetup();if(state.phase===2)h+=renderStage2();if(state.phase===3)h+=renderStage3();if(state.phase===4)h+=renderReplay();h+='<div class="footer-note">路墙源大战 · V1.0.5 · 本地浏览器运行</div></div>'+renderEnd();root.innerHTML=h;}
 function action(a,t){
  if(a==="enter-replay"){enterReplay();return;}if(a==="replay-load"){state.replayInput=document.getElementById("replay-input").value;replayLoad();return;}if(a==="replay-return"){replayReturn();return;}if(a==="replay-first"){replayStepTo(0);return;}if(a==="replay-prev"){replayStepTo(state.replayStep-1);return;}if(a==="replay-next"){replayStepTo(state.replayStep+1);return;}if(a==="replay-last"){replayStepTo(state.replayFrames.length-1);return;}if(a==="start-placement"){startPlacement();return;}
  if(a==="back-setup"||a==="reset-game"){reset();return;}
