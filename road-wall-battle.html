@@ -539,7 +539,7 @@ function chooseCannonBuildCell(player,candidates,routeCells){
  const valid=candidates.filter(i=>near(i,false).some(n=>typeAt(n)===3)&&!avoid.has(i))
   .map(i=>({i,choice:cannonDirectionForAI({position:i},player),risk:enemyCannonLaneRiskAt(i,player,4)}))
   .filter(x=>x.choice.score>=600&&x.risk<.95)
-  .map(x=>({...x,rank:x.choice.score-x.risk*900-manhattan(x.i,target)*2));
+  .map(x=>({...x,rank:x.choice.score-x.risk*900-manhattan(x.i,target)*2}));
  valid.sort((a,b)=>b.rank-a.rank||a.i-b.i);
  return valid.length?valid[0].i:null;
 }
