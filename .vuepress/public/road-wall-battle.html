@@ -175,11 +175,12 @@ button{cursor:pointer}
 .notation-record{min-height:90px;max-height:240px;overflow:auto;margin:0;padding:12px;border:1px solid #2b3b4c;border-radius:11px;background:#0c1721;color:#e7f0f7;font:12px/1.8 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 
 .copy-status{font-size:12px;color:#b8c8d4;line-height:1.6;margin:8px 0 14px}
-</style>
+.replay-layout{display:grid;gap:14px}.replay-import,.replay-progress,.replay-notation,.replay-analysis{padding:17px}.replay-input{width:100%;min-height:110px;background:#0c1721;color:#fff;border:1px solid #354b5c;padding:12px;border-radius:10px}.replay-range{width:100%;accent-color:#65a9e7}.replay-notation-list{display:flex;flex-wrap:wrap;gap:5px;max-height:200px;overflow:auto}.replay-notation-item{background:#101d28;color:#dce8f1;border:1px solid #334a5c;border-radius:7px;padding:6px;font:11px monospace}.replay-notation-item.active{border-color:#f0c66d}.replay-analysis-row{display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:12px}.advantage-svg{width:100%}.adv-grid{stroke:#34495a;stroke-dasharray:4 4}.adv-line{fill:none;stroke:#8ac6f2;stroke-width:3}.adv-cursor{stroke:#f1c96e}.adv-current{fill:#f5d17a}.quality-chip{padding:8px;border-radius:8px;font-weight:900}.quality-mistake{background:#c93636;color:white}.quality-error{background:#e5b949;color:#30230b}.quality-normal{background:#eee;color:#26313a}.quality-precise{background:#39a96b;color:white}.quality-good{background:#2788e8;color:white}.quality-brilliant{background:#8b5bd6;color:white}</style>
 </head>
 <body>
 <div id="app"></div>
 <script>
+
 
 
 
@@ -940,8 +941,7 @@ function card(id){
 }
 function renderStage2(){
  let ids=state.config.tiles.map(n=>"palette-"+n).concat(["Y","D"]),ready=playersReady();
- return '<main class="play-layout"><aside class="panel side-panel"><div class="eyebrow">PHASE 02</div><h2 class="side-title">待摆棋子</h2><p class="side-copy">地形棋子无限供应且免费，第二阶段放置的地形棋子属于公共区域；Y、D 各一枚。</p><div class="button-row"><button class="button '+(state.placementSide==="Y"?"primary":"secondary")+'" data-action="side-y">Y 拆除中心</button><button class="button '+(state.placementSide==="D"?"primary":"secondary")+'" data-action="side-d">D 拆除中心</button></div><div class="piece-list">'+ids.map(card).join("")+'</div><div class="button-row"><button class="button '+(state.selectedPiece==="demolish"?"danger":"ghost")+'" data-action="demolish-mode">拆除周围棋子</button><button class="button ghost" data-action="back-setup">返回设置</button></div></aside>'+renderBoard()+
- '<aside class="panel side-panel right-panel"><div class="eyebrow">PLACEMENT CHECK</div><h2 class="side-title">进入条件</h2><div class="rule-box"><strong>只需满足</strong><ul><li>Y、D 各一枚，必须由玩家手动放在不同的路或家格子上</li><li>地形棋子可不放或放任意数量</li><li>摆棋放置、拆除均免费</li></ul></div><div class="message '+state.messageKind+'">'+(state.message||"放好 Y 和 D 即可开始。")+'</div><div class="button-row"><button class="button primary" data-action="start-game" '+(ready?"":"disabled")+'>进入第三阶段 →</button></div></aside></main>';
+ return '<main class="play-layout"><aside class="panel side-panel"><div class="eyebrow">PHASE 02</div><h2 class="side-title">待摆棋子</h2><div class="piece-list">'+ids.map(card).join("")+'</div><button class="button ghost" data-action="back-setup">返回设置</button></aside>'+renderBoard()+'<aside class="panel side-panel"><div class="rule-box"><strong>进入条件</strong><p>Y、D 各自放在不同的路或家上。</p></div><div class="button-row"><button class="button primary" data-action="start-game" '+(ready?"":"disabled")+'>进入第三阶段</button><button class="button secondary" data-action="enter-replay" '+(ready?"":"disabled")+'>进入第四阶段：复盘</button></div></aside></main>';
 }
 function history(){if(!state.history.length)return '<div class="history-empty">还没有行动记录。</div>';return '<div class="history">'+state.history.slice(0,12).map(h=>'<div class="history-item"><b>'+h.player+'</b><span>'+h.action+'</span><span style="margin-left:auto">第'+(h.cycle+1)+'轮 '+h.time+'</span></div>').join("")+'</div>';}
 function renderStage3(){
@@ -979,9 +979,15 @@ function renderEnd(){
  if(!state.gameOver)return "";
  return '<div class="end-overlay"><div class="end-card"><div class="eyebrow">MATCH FINISHED</div><h2>'+state.winner+' 方获胜</h2><div class="end-clock">VICTORY</div><p>'+state.endMessage+'</p><p class="copy-status">棋谱共 '+state.notation.length+' 步。'+(state.copyMessage||"可以复制完整棋谱并保存。")+'</p><div class="button-row" style="justify-content:center"><button class="button primary" data-action="copy-notation">复制棋谱到剪贴板</button><button class="button secondary" data-action="reset-game">重新设置对局</button></div></div></div>';
 }
-function render(){let h='<div class="app-shell">'+renderHeader();if(state.phase===1)h+=renderSetup();if(state.phase===2)h+=renderStage2();if(state.phase===3)h+=renderStage3();h+='<div class="footer-note">路墙源大战 · V1.8.4 · 本地浏览器运行</div></div>'+renderEnd();root.innerHTML=h;}
+function renderReplay(){
+ const f=state.replayFrames,loaded=f.length>0,total=Math.max(0,f.length-1),cur=loaded?f[state.replayStep]:null,q=cur?cur.quality:["等待棋谱","quality-normal"],adv=cur?cur.adv:0;
+ const advantage=adv>2?"Y优 "+adv:adv< -2?"D优 "+Math.abs(adv):"均势 0";
+ const items=loaded?f.slice(1).map((x,i)=>'<button class="replay-notation-item '+(state.replayStep===i+1?"active":"")+'" data-replay-step="'+(i+1)+'">'+x.notation+'</button>').join(""):'载入棋谱后显示';
+ return '<main class="replay-layout"><section class="panel replay-import"><div class="eyebrow">PHASE 04 / REPLAY</div><h2 class="section-heading">复盘棋局</h2><textarea id="replay-input" class="replay-input" rows="5" placeholder="粘贴完整棋谱">'+state.replayInput+'</textarea>'+(state.replayError?'<div class="error">'+state.replayError+'</div>':"")+'<div class="button-row"><button class="button primary" data-action="replay-load">载入棋谱</button><button class="button secondary" data-action="replay-return">返回摆棋</button></div></section>'+renderBoard()+'<section class="panel replay-progress"><strong>棋局进度</strong><span id="replay-progress-label">'+(loaded?state.replayStep+" / "+total:"未载入")+'</span><input id="replay-progress" class="replay-range" type="range" min="0" max="'+total+'" value="'+(loaded?state.replayStep:0)+'" '+(loaded?"":"disabled")+'><div class="button-row"><button class="button secondary" data-action="replay-first">开局</button><button class="button secondary" data-action="replay-prev">上一步</button><button class="button secondary" data-action="replay-next">下一步</button><button class="button secondary" data-action="replay-last">最后一步</button></div><p>'+(cur?cur.notation:"等待棋谱")+'</p>'+(state.replayWarnings.length?'<div class="replay-warning">规则异常：'+state.replayWarnings.slice(0,3).join("；")+'</div>':"")+'</section><section class="panel replay-notation"><strong>棋谱</strong><div class="replay-notation-list">'+items+'</div></section><section class="panel replay-analysis"><strong>优势图</strong><div class="replay-analysis-row"><div>'+replayChart()+'</div><div class="replay-analysis-summary"><div class="advantage-value">'+advantage+'</div><div class="quality-chip '+q[1]+'">'+q[0]+'</div></div></div></section></main>';
+}
+function render(){let h='<div class="app-shell">'+renderHeader();if(state.phase===1)h+=renderSetup();if(state.phase===2)h+=renderStage2();if(state.phase===3)h+=renderStage3();if(state.phase===4)h+=renderReplay();h+='<div class="footer-note">路墙源大战 · V1.8.4 · 本地浏览器运行</div></div>'+renderEnd();root.innerHTML=h;}
 function action(a,t){
- if(a==="start-placement"){startPlacement();return;}
+ if(a==="enter-replay"){enterReplay();return;}if(a==="replay-load"){state.replayInput=document.getElementById("replay-input").value;replayLoad();return;}if(a==="replay-return"){replayReturn();return;}if(a==="replay-first"){replayStepTo(0);return;}if(a==="replay-prev"){replayStepTo(state.replayStep-1);return;}if(a==="replay-next"){replayStepTo(state.replayStep+1);return;}if(a==="replay-last"){replayStepTo(state.replayFrames.length-1);return;}if(a==="start-placement"){startPlacement();return;}
  if(a==="back-setup"||a==="reset-game"){reset();return;}
  if(a==="start-game"){startGame();return;}
  if(a==="copy-notation"){copyNotation();return;}
@@ -993,6 +999,7 @@ function action(a,t){
  if(a==="clear-cannon-orders"){state.cannonOrders={};msg("已清空所有炮的方向选择。","");render();return;}
 }
 root.addEventListener("click",e=>{
+ let j=e.target.closest("[data-replay-step]");if(j){replayStepTo(+j.dataset.replayStep);return;}
  let a=e.target.closest("[data-action]");if(a){action(a.dataset.action,a);return;}
  let d=e.target.closest("[data-direction]");if(d&&d.dataset.cannonDirection){state.cannonOrders[d.dataset.cannonDirection]=d.dataset.direction;msg("已为一门炮选择方向，可以继续设置其他炮。","good");render();return;}
  let cell=e.target.closest("[data-cell]");
@@ -1000,6 +1007,7 @@ root.addEventListener("click",e=>{
  if(cell&&(state.selectedPiece==="demolish"||(state.selectedPiece&&state.selectedPiece.startsWith("buy-")))){handleCell(+cell.dataset.cell);return;}
  if(e.target.closest("[data-piece-id]"))return;if(cell)handleCell(+cell.dataset.cell);
 });
+root.addEventListener("input",e=>{if(e.target.id==="replay-input")state.replayInput=e.target.value;});root.addEventListener("change",e=>{if(e.target.id==="replay-progress"){replayApplyFrame(+e.target.value);render();}});
 root.addEventListener("pointerdown",e=>{
  let el=e.target.closest("[data-piece-id]");if(!el)return;let id=el.dataset.pieceId;
  if(state.phase===3&&(state.gameOver||state.actionLocked||isComputer(state.currentTurn)||(!id.startsWith("buy-")&&id!==state.currentTurn)))return;
@@ -1022,6 +1030,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",()=>{drag=null;if(ghost){ghost.remove();ghost=null;}});
 render();
 })();
+
 
 
 
