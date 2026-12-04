@@ -904,6 +904,59 @@ function chooseComputerBreakoutDemolition(player){
  }
  scored.sort((a,b)=>a.priority-b.priority);return scored[0]?.tile||null;
 }
+function chooseProtectedAdvancePlan(player){
+ const from=state.playerPositions[player],enemy=player==="Y"?"D":"Y",target=state.playerPositions[enemy];
+ if(from===null||target===null||coins(player)<COST[2])return null;
+ const immediate=enemyCannonDamageMap(player,1),currentTile=tileAt(from);
+ const currentDurability=currentTile?Math.max(0,currentTile.durability||0):0;
+ if((immediate.get(from)||0)>currentDurability)return null;
+ const plans=[];
+ for(const cannon of usableCannons(enemy)){
+  const recorded=recordedCannonDirection(cannon.position,enemy);
+  const choice=recorded?{direction:recorded}:cannonDirectionForAI(cannon,enemy);
+  const dir=DIRS.find(d=>d[0]===choice.direction);if(!dir)continue;
+  let x=cannon.position%state.config.cols,y=Math.floor(cannon.position/state.config.cols);
+  while(true){
+   x+=dir[2];y+=dir[3];
+   if(x<0||x>=state.config.cols||y<0||y>=state.config.rows)break;
+   const shieldIndex=y*state.config.cols+x;
+   if(state.playerPositions[enemy]===shieldIndex)continue;
+   const shield=tileAt(shieldIndex);
+   if(shield&&shield.owner===enemy)continue;
+   const dx=x+dir[2],dy=y+dir[3];
+   if(dx>=0&&dx<state.config.cols&&dy>=0&&dy<state.config.rows){
+    const dest=dy*state.config.cols+dx,destTile=tileAt(dest);
+    const canShield=(!shield||(shield.type===2&&shield.durability>0))&&near(from,true).includes(shieldIndex)&&shieldIndex!==from;
+    const canAdvance=near(from,false).includes(dest)&&dest!==from&&state.playerPositions[enemy]!==dest&&(!destTile||destTile.type===1||destTile.type===6);
+    const progress=manhattan(from,target)-manhattan(dest,target);
+    if(canShield&&canAdvance&&progress>0&&(!shield?coins(player)>=COST[2]:true)&&(!destTile?coins(player)>=COST[1]:true)){
+     const original=state.terrainPieces;
+     let forecast;
+     try{
+      const simulated=original.slice();
+      if(!shield)simulated.push({id:"__ai_cover_wall__",type:2,position:shieldIndex,owner:player,maxDurability:300,durability:300});
+      if(!destTile)simulated.push({id:"__ai_cover_road__",type:1,position:dest,owner:player,maxDurability:0,durability:0});
+      state.terrainPieces=simulated;
+      forecast=enemyCannonDamageMap(player,1);
+     }finally{state.terrainPieces=original;}
+     const shieldDurability=shield?Math.max(0,shield.durability||0):300;
+     const destDurability=destTile?Math.max(0,destTile.durability||0):0;
+     const shieldSafe=(forecast.get(shieldIndex)||0)<=shieldDurability;
+     const destinationSafe=(forecast.get(dest)||0)<=destDurability;
+     const currentSafe=(forecast.get(from)||0)<=currentDurability;
+     if(shieldSafe&&destinationSafe&&currentSafe){
+      const kind=!shield?"wall":!destTile?"road":"move";
+      const score=progress*100-manhattan(dest,target)*3+(kind==="move"?40:0)+(shield?Math.min(300,shieldDurability)*.1:0);
+      plans.push({kind,index:kind==="wall"?shieldIndex:dest,score,destination:dest,shield:shieldIndex});
+     }
+    }
+   }
+   if(shield&&shield.owner!==enemy)break;
+  }
+ }
+ plans.sort((a,b)=>b.score-a.score||a.index-b.index);
+ return plans[0]||null;
+}
 async function runComputerTurn(){
  if(state.phase!==3||state.gameOver||state.actionLocked||state.computerBusy||!isComputer(state.currentTurn))return;
  const player=state.currentTurn,level=difficulty(player),enemy=player==="Y"?"D":"Y";
@@ -922,6 +975,18 @@ async function runComputerTurn(){
   if(threatened&&safeMoves.length){
    const escape=chooseComputerMove(player,level,safeMoves,target);
    if(escape!==null){const before=state.history.length;movePlayer(player,escape);if(state.history.length>before)return;}
+  }
+  // If long-horizon forecasts trap the player, construct a two-cell covered advance:
+  // wall on the incoming ray, road immediately beyond it, then step through the cover.
+  if(threatened&&!safeMoves.length){
+   const advance=chooseProtectedAdvancePlan(player);
+   if(advance){
+    const before=state.history.length;
+    if(advance.kind==="wall")buyPiece(player,2,advance.index);
+    else if(advance.kind==="road")buyPiece(player,1,advance.index);
+    else if(advance.kind==="move")movePlayer(player,advance.index,true);
+    if(state.history.length>before)return;
+   }
   }
   // If no survivable move exists, block the line with a wall.
   if(threatened){
@@ -1025,15 +1090,15 @@ function demolish(p,index){
  if(state.phase===3){recordNotation(p,{kind:"demolish",position:index});let refund=Math.floor(COST[t.type]*0.6);setCoins(p,coins(p)+refund);finishTurn(p,"拆除"+TYPES[t.type].name+"（返还"+refund+"金币）");}
  else{msg(p+" 方拆除了"+TYPES[t.type].name+"，不返还金币。","good");render();}
 }
-function movePlayer(p,index){
+function movePlayer(p,index,allowTemporaryCover){
  if(state.phase!==3||state.gameOver||state.actionLocked)return;
  let from=state.playerPositions[p];if(p!==state.currentTurn)return;
  if(!near(from,false).includes(index)){msg("只能上下左右移动一格。","warn");render();return;}
  if(!walkable(index)){msg("只能移动到路或家上。","warn");render();return;}
  const enemy=p==="Y"?"D":"Y";if(state.playerPositions[enemy]===index){msg("不能移动到对方所在格。","warn");render();return;}
  if(isComputer(p)){
-  const forecast=enemyCannonDamageMap(p,12);
-  if(!computerSafeAt(index,p,forecast)){msg("电脑安全检查：该位置将在连续炮击中被摧毁，取消移动。","warn");render();return;}
+  const forecast=enemyCannonDamageMap(p,allowTemporaryCover?1:12);
+  if(!computerSafeAt(index,p,forecast)){msg("电脑安全检查：该位置将在炮击中被摧毁，取消移动。","warn");render();return;}
   const incoming=enemyCannonDamageAt(index,p,forecast);
   const clearAlternative=near(from,false).some(i=>i!==index&&walkable(i)&&computerSafeAt(i,p,forecast)&&enemyCannonDamageAt(i,p,forecast)===0);
   if(incoming>0&&clearAlternative){msg("电脑安全检查：存在无炮火风险的路线，取消进入炮线。","warn");render();return;}
@@ -1145,7 +1210,7 @@ function startGame(){
 function reset(){state.phase=1;state.selectedPiece=null;state.aimingCannonId=null;state.cannonOrders={};state.projectilePositions=[];state.actionLocked=false;state.computerBusy=false;state.aiPasses=0;state.gameOver=false;state.winner=null;state.endMessage="";state.history=[];state.notation=[];state.copyMessage="";state.playerPositions={Y:null,D:null};state.terrainPieces=[];state.nextTerrainId=1;state.currentTurn="Y";msg("","");render();}
 function renderSteps(){return '<div class="stepper"><div class="step '+(state.phase===1?"active":state.phase>1?"done":"")+'"><span class="step-number">1</span><strong>设置阶段</strong></div><div class="step '+(state.phase===2?"active":state.phase>2?"done":"")+'"><span class="step-number">2</span><strong>摆棋阶段</strong></div><div class="step '+(state.phase===3?"active":"")+'"><span class="step-number">3</span><strong>走棋阶段</strong></div></div>';}
 function renderHeader(){
- let h='<header class="header"><div class="brand"><div class="brand-mark">路</div><div><h1>路墙源大战</h1><p>双人回合制棋盘 · 浏览器版</p></div></div><div class="version">WEB EDITION · V1.0.7</div></header>'+renderSteps();
+ let h='<header class="header"><div class="brand"><div class="brand-mark">路</div><div><h1>路墙源大战</h1><p>双人回合制棋盘 · 浏览器版</p></div></div><div class="version">WEB EDITION · V1.0.8</div></header>'+renderSteps();
  if(state.phase>1){let pct=state.phase===3?state.timeMinutes/1440*100:0;
  h+='<div class="scoreboard"><div class="score-card"><div class="score-side"><div class="player-chip y">Y</div><div><div class="score-label">Y 方金币</div><div class="score-value">'+fmt(state.config.coinsY)+'<span class="score-unit">金币</span></div></div></div><span class="score-unit">左上方</span></div><div class="timer-card"><div class="timer-label">GAME TIME</div><div class="timer-value">'+clock(state.timeMinutes)+'</div><div class="timer-sub">'+(state.phase===2?"初始时间":("第"+(state.timeCycles+1)+"轮 · 每小时40分钟 · 每步+"+state.config.stepHours+"小时"))+'</div><div class="progress-track"><div class="progress-fill" style="width:'+pct+'%"></div></div></div><div class="score-card right"><div class="score-side"><div class="player-chip d">D</div><div><div class="score-label">D 方金币</div><div class="score-value">'+fmt(state.config.coinsD)+'<span class="score-unit">金币</span></div></div></div><span class="score-unit">右上方</span></div></div>';
  }return h;
@@ -1236,7 +1301,7 @@ function renderReplay(){
  '<section class="panel replay-progress"><div class="replay-progress-head"><strong>棋局进度</strong><span id="replay-progress-label">'+(loaded?state.replayStep+" / "+total:"未载入")+'</span></div><input id="replay-progress" class="replay-range" type="range" min="0" max="'+total+'" value="'+(loaded?state.replayStep:0)+'" '+(loaded?"":"disabled")+'><div class="button-row"><button class="button secondary" data-action="replay-first">开局</button><button class="button secondary" data-action="replay-prev">上一步</button><button class="button secondary" data-action="replay-next">下一步</button><button class="button secondary" data-action="replay-last">最后一步</button></div><p>'+(cur?replayEscape(cur.notation):"等待棋谱")+'</p>'+warnings+'</section>'+
  '<section class="panel replay-notation"><div class="replay-progress-head"><strong>棋谱</strong><span>'+total+' 步</span></div><div class="replay-notation-list">'+items+'</div></section></main>';
 }
-function render(){let h='<div class="app-shell">'+renderHeader();if(state.phase===1)h+=renderSetup();if(state.phase===2)h+=renderStage2();if(state.phase===3)h+=renderStage3();if(state.phase===4)h+=renderReplay();h+='<div class="footer-note">路墙源大战 · V1.0.7 · 本地浏览器运行</div></div>'+renderEnd();root.innerHTML=h;}
+function render(){let h='<div class="app-shell">'+renderHeader();if(state.phase===1)h+=renderSetup();if(state.phase===2)h+=renderStage2();if(state.phase===3)h+=renderStage3();if(state.phase===4)h+=renderReplay();h+='<div class="footer-note">路墙源大战 · V1.0.8 · 本地浏览器运行</div></div>'+renderEnd();root.innerHTML=h;}
 function action(a,t){
  if(a==="enter-replay"){enterReplay();return;}if(a==="replay-load"){state.replayInput=document.getElementById("replay-input").value;replayLoad();return;}if(a==="replay-return"){replayReturn();return;}if(a==="replay-first"){replayStepTo(0);return;}if(a==="replay-prev"){replayStepTo(state.replayStep-1);return;}if(a==="replay-next"){replayStepTo(state.replayStep+1);return;}if(a==="replay-last"){replayStepTo(state.replayFrames.length-1);return;}if(a==="start-placement"){startPlacement();return;}
  if(a==="back-setup"||a==="reset-game"){reset();return;}
