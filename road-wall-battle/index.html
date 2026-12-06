@@ -271,8 +271,7 @@ function notationCoordinate(index){return (Math.floor(index/state.config.cols)+1
 function recordNotation(player,move){
  if(state.phase!==3||!move)return;
  const step=state.notation.length+1;let line="";
- if(move.kind==="pass")line=step+"."+player+"空;";
- else if(move.kind==="move")line=step+"."+player+notationCoordinate(move.position)+";";
+ if(move.kind==="move")line=step+"."+player+notationCoordinate(move.position)+";";
  else if(move.kind==="place")line=step+"."+player+notationCoordinate(move.position)+TYPES[move.pieceType].name+";";
  else if(move.kind==="demolish")line=step+"."+player+notationCoordinate(move.position)+"x;";
  else if(move.kind==="cannon"){
@@ -433,7 +432,7 @@ function strategicAssetPriority(tile,player){
  if(tile.type===1)return 35;
  return 70;
 }
-function cannonFireThreshold(level){return level===1?1800:level===2?900:level===3?600:level===4?500:450;}
+function cannonFireThreshold(legacyLevel){return level===1?1800:level===2?900:level===3?600:level===4?500:450;}
 function enemyCannonLaneRiskAt(index,player,assumedType){
  if(index===null||index===undefined)return 0;
  const enemy=player==="Y"?"D":"Y",threats=enemyCannonThreats(player);
@@ -786,7 +785,7 @@ function findStrategicPath(start,target,player){
  }
  return loopCells.size?(search(true)||search(false)):search(false);
 }
-function chooseComputerMove(player,level,moves,target){
+function chooseComputerMove(player,legacyLevel,moves,target){
  if(!moves.length)return null;
  const damageMap=enemyCannonDamageMap(player,12);
  const safe=moves.filter(i=>computerSafeAt(i,player,damageMap));
@@ -971,53 +970,20 @@ function restoreAISimState(s){
  state.currentTurn=s.currentTurn;state.timeMinutes=s.timeMinutes;state.timeCycles=s.timeCycles;
  state.gameOver=s.gameOver;state.winner=s.winner;state.endMessage=s.endMessage;
 }
-
-function aiRayDirection(from,to){
- const x=to%state.config.cols-from%state.config.cols,y=Math.floor(to/state.config.cols)-Math.floor(from/state.config.cols);
- if((!x&&!y)||(x&&y&&Math.abs(x)!==Math.abs(y)))return null;
- return DIRS.find(d=>d[2]===Math.sign(x)&&d[3]===Math.sign(y))||null;
-}
-function aiRayTarget(cannon,dir,player){
- let x=cannon.position%state.config.cols,y=Math.floor(cannon.position/state.config.cols);
- while(true){
-  x+=dir[2];y+=dir[3];if(x<0||x>=state.config.cols||y<0||y>=state.config.rows)return null;
-  const i=y*state.config.cols+x;if(state.playerPositions[player]===i)continue;
-  const tile=tileAt(i);if(tile&&tile.owner!==player)return tile;
- }
-}
 function aiSearchActions(player){
  const from=state.playerPositions[player],enemy=player==="Y"?"D":"Y",actions=[];
- if(from===null)return [];
+ if(from===null)return [{kind:"pass"}];
  for(const i of near(from,false))if(walkable(i)&&state.playerPositions[enemy]!==i)actions.push({kind:"move",index:i});
  const empty=near(from,true).filter(i=>!tileAt(i)&&state.playerPositions.Y!==i&&state.playerPositions.D!==i);
- for(const index of empty)for(const type of state.config.tiles)
-  if(coins(player)>=COST[type])actions.push({kind:"buy",type,index});
- for(const index of near(from,true)){
-  const t=tileAt(index);
-  if(t&&state.playerPositions.Y!==index&&state.playerPositions.D!==index)actions.push({kind:"demolish",index});
- }
- const cannons=usableCannons(player),best=[],seen=new Set();
- function addFire(shots){
-  if(!shots.length)return;
-  const k=shots.map(a=>a.id+":"+a.direction).sort().join("|");if(seen.has(k))return;
-  seen.add(k);actions.push({kind:"fire",shots});
- }
- for(const c of cannons){
-  const shot=d=>({id:c.id,position:c.position,direction:d});
-  for(const d of DIRS)if(aiRayTarget(c,d,player))addFire([shot(d[0])]);
-  const choice=cannonDirectionForAI(c,player);
-  if(choice.targetTile)best.push(shot(choice.direction));
- }
- addFire(best);
- // Concentrated fire may break a wall and expose the road behind it during the same salvo.
- for(const t of state.terrainPieces.filter(t=>t.owner!==player)){
-  const shots=cannons.map(c=>{const d=aiRayDirection(c.position,t.position);return d?{id:c.id,position:c.position,direction:d[0]}:null;}).filter(Boolean);
-  if(shots.length>1)addFire(shots);
- }
- if(!actions.length&&cannons.length)addFire([{id:cannons[0].id,position:cannons[0].position,direction:"n"}]);
+ for(const index of empty)for(const type of [1,2,3,4,5])
+  if(state.config.tiles.includes(type)&&coins(player)>=COST[type])actions.push({kind:"buy",type,index});
+ for(const index of near(from,true)){const t=tileAt(index);if(t&&state.playerPositions.Y!==index&&state.playerPositions.D!==index)actions.push({kind:"demolish",index});}
+ const shots=[];
+ for(const cannon of usableCannons(player)){const choice=cannonDirectionForAI(cannon,player);if(choice.score>=450)shots.push({id:cannon.id,position:cannon.position,direction:choice.direction});}
+ if(shots.length)actions.push({kind:"fire",shots});
+ if(!actions.length)actions.push({kind:"pass"});
  return actions;
 }
-
 function aiSimFinishTurn(player){
  const total=state.timeMinutes+Math.round(state.config.stepHours*40);
  state.timeMinutes=total%1440;state.timeCycles+=Math.floor(total/1440);
@@ -1026,191 +992,112 @@ function aiSimFinishTurn(player){
  }
  state.currentTurn=player==="Y"?"D":"Y";
 }
-
-function aiSimFire(player,shots){
- const available=usableCannons(player),byId=new Map(shots.map(a=>[a.id,a.direction]));
- const balls=available.filter(c=>byId.has(c.id)).map(c=>{
-  const d=DIRS.find(d=>d[0]===byId.get(c.id));
-  return d?{x:c.position%state.config.cols,y:Math.floor(c.position/state.config.cols),dx:d[2],dy:d[3],active:true}:null;
- }).filter(Boolean);
- if(!balls.length)return false;
- while(balls.some(b=>b.active)&&!state.gameOver){
-  for(const b of balls){
-   if(!b.active)continue;b.x+=b.dx;b.y+=b.dy;
-   if(b.x<0||b.x>=state.config.cols||b.y<0||b.y>=state.config.rows){b.active=false;continue;}
-   const i=b.y*state.config.cols+b.x;if(state.playerPositions[player]===i)continue;
-   const t=tileAt(i);if(!t||t.owner===player)continue;
-   b.active=false;t.durability-=100;
-   if(t.durability<0){
-    state.terrainPieces=state.terrainPieces.filter(z=>z.id!==t.id);setCoins(player,coins(player)+Math.floor(COST[t.type]*.6));
-    const victim=player==="Y"?"D":"Y";
-    if(state.playerPositions[victim]===i){state.gameOver=true;state.winner=player;break;}
-   }
-  }
- }
- return true;
-}
 function aiSimApply(player,a){
- if(state.gameOver||state.currentTurn!==player)return false;
+ if(state.gameOver)return false;
  if(a.kind==="pass"){aiSimFinishTurn(player);return true;}
  if(a.kind==="move"){
   const from=state.playerPositions[player],enemy=player==="Y"?"D":"Y";
   if(!near(from,false).includes(a.index)||!walkable(a.index)||state.playerPositions[enemy]===a.index)return false;
   state.playerPositions[player]=a.index;
  }else if(a.kind==="buy"){
-  if(!near(state.playerPositions[player],true).includes(a.index)||tileAt(a.index)||state.playerPositions.Y===a.index||state.playerPositions.D===a.index||coins(player)<COST[a.type]||!state.config.tiles.includes(a.type))return false;
+  if(!near(state.playerPositions[player],true).includes(a.index)||tileAt(a.index)||coins(player)<COST[a.type]||!state.config.tiles.includes(a.type))return false;
   setCoins(player,coins(player)-COST[a.type]);terrain(a.type,a.index,player);
  }else if(a.kind==="demolish"){
   if(!near(state.playerPositions[player],true).includes(a.index))return false;
-  const t=tileAt(a.index);if(!t||state.playerPositions.Y===a.index||state.playerPositions.D===a.index)return false;
-  state.terrainPieces=state.terrainPieces.filter(z=>z.id!==t.id);setCoins(player,coins(player)+Math.floor(COST[t.type]*.6));
+  const tile=tileAt(a.index);if(!tile||state.playerPositions.Y===a.index||state.playerPositions.D===a.index)return false;
+  state.terrainPieces=state.terrainPieces.filter(t=>t.id!==tile.id);setCoins(player,coins(player)+Math.floor(COST[tile.type]*.6));
  }else if(a.kind==="fire"){
-  if(!aiSimFire(player,a.shots))return false;
+  let fired=false;
+  for(const shot of a.shots){
+   const c=state.terrainPieces.find(t=>t.id===shot.id);
+   if(!c||c.type!==4||c.owner!==player||!cannonActive(c)||!near(c.position,true).includes(state.playerPositions[player]))continue;
+   const d=DIRS.find(x=>x[0]===shot.direction);if(!d)continue;
+   fired=true;let x=c.position%state.config.cols,y=Math.floor(c.position/state.config.cols);
+   while(true){
+    x+=d[2];y+=d[3];if(x<0||x>=state.config.cols||y<0||y>=state.config.rows)break;
+    const i=y*state.config.cols+x;if(state.playerPositions[player]===i)continue;
+    const t=tileAt(i);
+    if(t&&(!t.owner||t.owner!==player)){
+     t.durability-=100;
+     if(t.durability<0){
+      state.terrainPieces=state.terrainPieces.filter(z=>z.id!==t.id);setCoins(player,coins(player)+Math.floor(COST[t.type]*.6));
+      const victim=player==="Y"?"D":"Y";if(state.playerPositions[victim]===i){state.gameOver=true;state.winner=player;state.endMessage=victim+" 方被炮弹击败。";}
+     }
+     break;
+    }
+   }
+   if(state.gameOver)break;
+  }
+  if(!fired)return false;
  }else return false;
  if(!state.gameOver)aiSimFinishTurn(player);
  return true;
 }
-function aiFatalReply(player){
- if(state.gameOver)return state.winner!==player;
- const enemy=player==="Y"?"D":"Y",pos=state.playerPositions[player];
- const shots=usableCannons(enemy).map(c=>{const d=aiRayDirection(c.position,pos);return d?{id:c.id,position:c.position,direction:d[0]}:null;}).filter(Boolean);
- if(!shots.length)return false;
- const saved=captureAISimState();
- try{aiSimFire(enemy,shots);return state.gameOver&&state.winner===enemy;}
- finally{restoreAISimState(saved);}
-}
-function aiMobility(player,threats){
- const pos=state.playerPositions[player],enemy=player==="Y"?"D":"Y";
- let safe=0,frontier=0,reach=0,escape=0;
- const seen=new Set([pos]),queue=[pos];
- for(const i of near(pos,false)){
-  if(state.playerPositions[enemy]===i)continue;
-  if(walkable(i)&&!threats.has(i))safe++;
-  if(!tileAt(i)&&!threats.has(i)&&coins(player)>=COST[1]&&state.config.tiles.includes(1))frontier++;
- }
- for(let q=0;q<queue.length;q++){
-  const cell=queue[q];
-  for(const i of near(cell,false)){
-   if(i===state.playerPositions[enemy]||seen.has(i)||threats.has(i))continue;
-   seen.add(i);if(walkable(i)){queue.push(i);reach++;}
-   else if(!tileAt(i))escape++;
-  }
- }
- return {safe,frontier,reach,escape};
-}
 function aiSideEvaluation(player){
- const enemy=player==="Y"?"D":"Y",pos=state.playerPositions[player],target=state.playerPositions[enemy],pieces=state.terrainPieces;
- const threats=enemyCannonThreats(player),attacks=enemyCannonThreats(enemy),m=aiMobility(player,threats);
- let score=coins(player)*.008;
- for(const t of pieces){
-  if(t.owner!==player)continue;
-  let value=t.type===1?1:t.type===2?.5+Math.max(0,t.durability||0)/100*.5:t.type===3?4:t.type===4?(cannonActive(t)?7:1):t.type===5?(isLampActivated(t)?3:0.3):t.type===6?6:0;
-  if(threats.has(t.position))value*=.4;
-  if(t.type===3){const dep=sourceDependencies(t,player);value+=dep.cannons.length*2+dep.lamps.length*1.5;}
+ const enemy=player==="Y"?"D":"Y",pos=state.playerPositions[player],pieces=state.terrainPieces;
+ let score=coins(player)*.018;
+ const enemyThreats=enemyCannonThreats(player),attackThreats=enemyCannonThreats(enemy);
+ for(const tile of pieces){
+  if(tile.owner!==player)continue;
+  let value=tile.type===1?1:tile.type===2?.8+Math.max(0,tile.durability||0)/100*.75:tile.type===3?4.5:tile.type===4?(cannonActive(tile)?7.5:1.8):tile.type===5?(isLampActivated(tile)?5.5:1.5):tile.type===6?7+Math.max(0,tile.durability||0)/500*2:0;
+  if(enemyThreats.has(tile.position))value*=.55;
   score+=value;
+  if(tile.type===3){const deps=sourceDependencies(tile,player);score+=deps.cannons.length*2.5+deps.lamps.length*2;}
  }
  if(pos!==null){
-  score+=Math.min(3,m.safe)*8+Math.min(3,m.frontier)*4+Math.min(10,m.reach)*2+Math.min(8,m.escape);
-  if(!m.safe&&!m.frontier)score-=35;
-  if(threats.has(pos))score-=45;
-  if(target!==null)score-=manhattan(pos,target)*1.3;
-  if(!isIlluminated(pos))score-=ownTurnsUntilDanger(player)<=1?130:ownTurnsUntilDanger(player)<=2?25:0;
-  else score+=ownTurnsUntilDanger(player)<=2?16:4;
+  if(enemyThreats.has(pos))score-=18;
+  if(isDarkDangerTime()&&!isIlluminated(pos))score-=500;
+  score+=near(pos,false).filter(i=>walkable(i)&&state.playerPositions[enemy]!==i).length*1.1;
+  if(attackThreats.has(state.playerPositions[enemy]))score+=9;
  }
- if(attacks.has(target))score+=30;
- for(const t of pieces)if(t.owner===enemy&&attacks.has(t.position))score+=t.type===3?5:t.type===4?5:t.type===5?4:1;
+ for(const tile of pieces)if(tile.owner===enemy&&attackThreats.has(tile.position))score+=tile.type===3?2.5:tile.type===4?3:tile.type===5?2:tile.type===6?2:1;
  return score;
 }
 function aiEvaluate(root){
  if(state.gameOver)return state.winner===root?100000:-100000;
  return aiSideEvaluation(root)-aiSideEvaluation(root==="Y"?"D":"Y");
 }
-function aiActionBias(player,a){
- const from=state.playerPositions[player],t=a.index===undefined?null:tileAt(a.index),threats=enemyCannonThreats(player);
- let value=0;
- if(a.kind==="demolish"&&t&&t.owner===player){
-  if((t.type===1||t.type===6)&&near(from,false).includes(t.position)){
-   const other=near(from,false).some(i=>i!==t.position&&walkable(i)&&!threats.has(i)&&state.playerPositions[player==="Y"?"D":"Y"]!==i);
-   value-=other?12:45;
-  }
-  if(t.type===3||t.type===4||t.type===5)value-=5;
- }
- if(a.kind==="buy"){
-  const blocked=near(from,false).includes(a.index)&&a.type!==1&&a.type!==6;
-  if(blocked){
-   const alternatives=near(from,false).filter(i=>i!==a.index&&state.playerPositions[player==="Y"?"D":"Y"]!==i&&(walkable(i)||!tileAt(i))&&!threats.has(i)).length;
-   if(!alternatives)value-=28;else if(alternatives===1)value-=6;
-  }
-  if(a.type===1&&!threats.has(a.index)&&near(from,false).includes(a.index))value+=4;
-  if(a.type===4&&!near(a.index,false).some(i=>typeAt(i)===3))value-=8;
-  if(a.type===5&&!near(a.index,false).some(i=>typeAt(i)===3))value-=6;
- }
- if(a.kind==="move"){
-  const recent=state.history.filter(h=>h.player===player&&h.action==="移动").slice(0,6);
-  value-=recent.filter(h=>h.to===a.index).length*3;
-  if(recent[0]&&recent[0].from===a.index)value-=5;
- }
- return value;
-}
-function aiRankActions(player,root,checkFatal){
- const node=captureAISimState(),ranked=[],max=player===root;
- try{
-  for(const a of aiSearchActions(player)){
-   restoreAISimState(node);
-   const bias=aiActionBias(player,a);
-   if(!aiSimApply(player,a))continue;
-   const fatal=state.gameOver?state.winner!==player:checkFatal&&aiFatalReply(player);
-   const order=aiEvaluate(root)+(max?bias:-bias)+(fatal?(max?-90000:90000):0);
-   ranked.push({action:a,order,bias,fatal});
-  }
- }finally{restoreAISimState(node);}
- const live=ranked.filter(x=>!x.fatal);
- return (live.length?live:ranked).sort((a,b)=>max?b.order-a.order:a.order-b.order);
-}
 function aiSearchValue(root,depth,alpha,beta,ply){
  if(depth<=0||state.gameOver)return aiEvaluate(root);
- const player=state.currentTurn,node=captureAISimState(),ranked=aiRankActions(player,root,false);
- if(!ranked.length){
-  try{aiSimFinishTurn(player);return aiSearchValue(root,depth-1,alpha,beta,ply+1);}
-  finally{restoreAISimState(node);}
- }
- const max=player===root,width=ply===1?5:3;
- let best=max?-Infinity:Infinity;
+ const player=state.currentTurn,node=captureAISimState(),actions=aiSearchActions(player),ranked=[];
  try{
+  for(const a of actions){restoreAISimState(node);if(aiSimApply(player,a))ranked.push({action:a,order:aiEvaluate(root)});}
+  if(!ranked.length)return aiEvaluate(root);
+  const max=player===root;ranked.sort((a,b)=>max?b.order-a.order:a.order-b.order);
+  const width=ply===1?5:4;let best=max?-Infinity:Infinity,visited=0;
   for(const item of ranked.slice(0,width)){
    restoreAISimState(node);if(!aiSimApply(player,item.action))continue;
-   const b=max?item.bias:-item.bias;
-   const value=aiSearchValue(root,depth-1,alpha-b,beta-b,ply+1)+b;
-   if(max){best=Math.max(best,value);alpha=Math.max(alpha,best);}
-   else{best=Math.min(best,value);beta=Math.min(beta,best);}
+   const value=aiSearchValue(root,depth-1,alpha,beta,ply+1);visited++;
+   if(max){best=Math.max(best,value);alpha=Math.max(alpha,best);}else{best=Math.min(best,value);beta=Math.min(beta,best);}
    if(beta<=alpha)break;
   }
-  return Number.isFinite(best)?best:aiEvaluate(root);
+  return visited?best:aiEvaluate(root);
  }finally{restoreAISimState(node);}
 }
 function chooseLookaheadAction(player,depth){
- const node=captureAISimState(),ranked=aiRankActions(player,player,true);
- if(!ranked.length)return null;
- if(depth<=1)return ranked[0].action;
- let best=null,bestValue=-Infinity,alpha=-Infinity;
+ const node=captureAISimState(),actions=aiSearchActions(player),ranked=[];
  try{
-  for(const item of ranked.slice(0,depth>=5?8:7)){
+  for(const a of actions){restoreAISimState(node);if(aiSimApply(player,a))ranked.push({action:a,order:aiEvaluate(player)});}
+  if(!ranked.length)return null;
+  ranked.sort((a,b)=>b.order-a.order);
+  const width=depth>=5?8:depth>=3?7:10;let best=null,bestValue=-Infinity,alpha=-Infinity,beta=Infinity;
+  for(const item of ranked.slice(0,width)){
    restoreAISimState(node);if(!aiSimApply(player,item.action))continue;
-   const value=aiSearchValue(player,depth-1,alpha-item.bias,Infinity,1)+item.bias;
+   const value=aiSearchValue(player,depth-1,alpha,beta,1);
    if(value>bestValue){bestValue=value;best=item.action;}alpha=Math.max(alpha,bestValue);
   }
-  return best||ranked[0].action;
+  return best;
  }finally{restoreAISimState(node);}
 }
 async function executeLookaheadAction(player,a){
- if(!a)return false;const before=state.notation.length;
- if(a.kind==="move")movePlayer(player,a.index,"search");
+ if(!a)return false;const before=state.history.length;
+ if(a.kind==="move")movePlayer(player,a.index);
  else if(a.kind==="buy")buyPiece(player,a.type,a.index);
  else if(a.kind==="demolish")demolish(player,a.index);
  else if(a.kind==="fire"){state.cannonOrders={};for(const shot of a.shots)state.cannonOrders[shot.id]=shot.direction;await fireSalvo();}
- return state.notation.length>before||state.currentTurn!==player||state.gameOver;
+ else if(a.kind==="pass")finishTurn(player,"跳过回合（无合法行动）");
+ return state.history.length>before||state.gameOver;
 }
-
 async function runComputerTurn(){
  if(state.phase!==3||state.gameOver||state.actionLocked||state.computerBusy||!isComputer(state.currentTurn))return;
  const player=state.currentTurn,level=difficulty(player),legacyLevel=level===2?5:level,enemy=player==="Y"?"D":"Y";
@@ -1237,7 +1124,7 @@ async function runComputerTurn(){
 
   // Leave an actual enemy firing lane before spending the turn on setup or attacks.
   if(threatened&&safeMoves.length){
-   const escape=chooseComputerMove(player,legacyLevel,safeMoves,target);
+   const escape=chooseComputerMove(player,level,safeMoves,target);
    if(escape!==null){const before=state.history.length;movePlayer(player,escape);if(state.history.length>before)return;}
   }
   // If long-horizon forecasts trap the player, construct a two-cell covered advance:
@@ -1279,7 +1166,7 @@ async function runComputerTurn(){
   if(cannons.length){
    state.cannonOrders={};
    cannons.forEach(c=>{
-    const choice=cannonDirectionForAI(c,player),threshold=cannonFireThreshold(legacyLevel);
+    const choice=cannonDirectionForAI(c,player),threshold=cannonFireThreshold(level);
     if(choice.score>=threshold)state.cannonOrders[c.id]=choice.direction;
    });
    if(Object.keys(state.cannonOrders).length){const before=state.history.length;await fireSalvo();if(state.history.length>before||state.gameOver)return;}
@@ -1320,17 +1207,13 @@ async function runComputerTurn(){
    }
   }
   moves=near(from,false).filter(i=>walkable(i));
-  const chosen=chooseComputerMove(player,legacyLevel,moves,target);
+  const chosen=chooseComputerMove(player,level,moves,target);
   if(chosen!==null){const before=state.history.length;movePlayer(player,chosen);if(state.history.length>before)return;}
   const breakoutTile=chooseComputerBreakoutDemolition(player);
   if(breakoutTile){const before=state.history.length;demolish(player,breakoutTile.position);if(state.history.length>before)return;}
   const threats=enemyCannonThreats(player),road=near(from,false).filter(i=>!tileAt(i)&&!threats.has(i)&&coins(player)>=COST[1]).sort((x,y)=>manhattan(x,target)-manhattan(y,target))[0];
   if(road!==undefined){const before=state.history.length;buyPiece(player,1,road);if(state.history.length>before)return;}
-  // The legacy policy may reject an action, but a legal alternative is not a pass.
-  const fallback=aiRankActions(player,player,true);
-  for(const item of fallback){if(await executeLookaheadAction(player,item.action))return;}
-  if(aiSearchActions(player).length)throw Error("AI legal action failed to execute");
-  state.selectedPiece=null;recordNotation(player,{kind:"pass"});finishTurn(player,"跳过回合（无合法行动）");
+  state.aiPasses++;state.selectedPiece=null;msg(player+" 电脑本回合没有安全路线或可执行行动，跳过。","warn");finishTurn(player,"跳过回合（无安全路线）");
  }finally{
   state.computerBusy=false;
   if(state.phase===3&&!state.gameOver&&isComputer(state.currentTurn)&&state.aiPasses<2)scheduleComputerTurn();
@@ -1345,7 +1228,7 @@ function finishTurn(p,action,details){
  let total=state.timeMinutes+Math.round(state.config.stepHours*40),cycles=Math.floor(total/1440);
  state.timeMinutes=total%1440;state.timeCycles+=cycles;
  if(isDarkDangerTime()&&!isIlluminated(state.playerPositions[p])){loseByDarkness(p);return;}
- state.aiPasses=action.startsWith("跳过回合")?state.aiPasses+1:0;const record={player:p,action,time:clock(state.timeMinutes),cycle:state.timeCycles};if(details)Object.assign(record,details);state.history.unshift(record);
+ state.aiPasses=0;const record={player:p,action,time:clock(state.timeMinutes),cycle:state.timeCycles};if(details)Object.assign(record,details);state.history.unshift(record);
  state.selectedPiece=null;state.aimingCannonId=null;state.currentTurn=p==="Y"?"D":"Y";
  msg(p+" 完成"+action+"。"+(cycles?"36 小时周期已循环。":"")+"现在轮到 "+state.currentTurn+"。","good");render();scheduleComputerTurn();
 }
@@ -1364,7 +1247,7 @@ function movePlayer(p,index,allowTemporaryCover){
  if(!near(from,false).includes(index)){msg("只能上下左右移动一格。","warn");render();return;}
  if(!walkable(index)){msg("只能移动到路或家上。","warn");render();return;}
  const enemy=p==="Y"?"D":"Y";if(state.playerPositions[enemy]===index){msg("不能移动到对方所在格。","warn");render();return;}
- if(isComputer(p)&&allowTemporaryCover!=="search"){
+ if(isComputer(p)){
   const forecast=enemyCannonDamageMap(p,allowTemporaryCover?1:12);
   if(!computerSafeAt(index,p,forecast)){msg("电脑安全检查：该位置将在炮击中被摧毁，取消移动。","warn");render();return;}
   const incoming=enemyCannonDamageAt(index,p,forecast);
@@ -1457,7 +1340,7 @@ function selectPiece(id){
  else if(state.phase===3&&!state.gameOver&&id===state.currentTurn){state.selectedPiece=id;msg("已选择"+id+"，移动到相邻路或家。","");render();}
 }
 function enterReplay(){if(!playersReady()){msg("请先放好 Y 和 D。","warn");return;}state.replayBase={config:{...state.config,tiles:[...state.config.tiles]},pieces:state.terrainPieces.map(t=>({...t})),positions:{...state.playerPositions},next:state.nextTerrainId,time:state.config.startHour*40+state.config.startMinute};state.phase=4;state.replayInput="";state.replayFrames=[];state.replayStep=0;state.replayError="";state.replayWarnings=[];state.replayWinner=null;state.terrainPieces=state.replayBase.pieces.map(t=>({...t}));state.playerPositions={...state.replayBase.positions};state.config={...state.replayBase.config,tiles:[...state.replayBase.config.tiles]};state.timeMinutes=state.replayBase.time;state.timeCycles=0;render();}
-function replayParse(raw){const tokens=String(raw||"").replace(/[；]/g,";").replace(/[，]/g,",").split(";").map(s=>s.trim()).filter(Boolean),groups=[],names={"路":1,"墙":2,"源":3,"炮":4,"灯":5,"家":6};let g=null,last=0;for(const token of tokens){const pass=token.match(/^(\d+)\.([YD])空$/);if(pass){if(g)groups.push(g);if(+pass[1]<=last)throw Error("步数必须递增。");last=+pass[1];g={step:last,player:pass[2],actions:[{kind:"pass"}],raw:[token]};continue;}const m=token.match(/^(?:(\d+)\.([YD]))?\s*(\d+),(\d+)(.*)$/);if(!m)throw Error("无法识别："+token);if(m[1]){if(g)groups.push(g);if(+m[1]<=last)throw Error("步数必须递增。");last=+m[1];g={step:last,player:m[2],actions:[],raw:[]};}else if(!g)throw Error("第一步必须带步数和 Y/D。");const row=+m[3],col=+m[4],s=m[5].trim();if(row<1||row>state.config.rows||col<1||col>state.config.cols)throw Error("坐标超出棋盘："+row+","+col);const pos=(row-1)*state.config.cols+col-1;let a;if(!s)a={kind:"move",pos};else if(s==="x")a={kind:"remove",pos};else if(/^炮[1-8]$/.test(s))a={kind:"shot",pos,dir:+s.slice(1)};else if(names[s])a={kind:"place",pos,type:names[s]};else throw Error("未知操作："+s);if(!m[1]&&a.kind!=="shot")throw Error("同一步续写只能记录多炮齐射。");if(g.actions.length&&(a.kind!=="shot"||g.actions.some(x=>x.kind!=="shot")))throw Error("同一步不能混合行动。");g.actions.push(a);g.raw.push(token);}if(g)groups.push(g);if(!groups.length)throw Error("请先输入棋谱。");return groups;}
+function replayParse(raw){const tokens=String(raw||"").replace(/[；]/g,";").replace(/[，]/g,",").split(";").map(s=>s.trim()).filter(Boolean),groups=[],names={"路":1,"墙":2,"源":3,"炮":4,"灯":5,"家":6};let g=null,last=0;for(const token of tokens){const m=token.match(/^(?:(\d+)\.([YD]))?\s*(\d+),(\d+)(.*)$/);if(!m)throw Error("无法识别："+token);if(m[1]){if(g)groups.push(g);if(+m[1]<=last)throw Error("步数必须递增。");last=+m[1];g={step:last,player:m[2],actions:[],raw:[]};}else if(!g)throw Error("第一步必须带步数和 Y/D。");const row=+m[3],col=+m[4],s=m[5].trim();if(row<1||row>state.config.rows||col<1||col>state.config.cols)throw Error("坐标超出棋盘："+row+","+col);const pos=(row-1)*state.config.cols+col-1;let a;if(!s)a={kind:"move",pos};else if(s==="x")a={kind:"remove",pos};else if(/^炮[1-8]$/.test(s))a={kind:"shot",pos,dir:+s.slice(1)};else if(names[s])a={kind:"place",pos,type:names[s]};else throw Error("未知操作："+s);if(!m[1]&&a.kind!=="shot")throw Error("同一步续写只能记录多炮齐射。");if(g.actions.length&&(a.kind!=="shot"||g.actions.some(x=>x.kind!=="shot")))throw Error("同一步不能混合行动。");g.actions.push(a);g.raw.push(token);}if(g)groups.push(g);if(!groups.length)throw Error("请先输入棋谱。");return groups;}
 function replayFire(p,shots,w){const dirs={1:"ne",2:"e",3:"se",4:"s",5:"sw",6:"w",7:"nw",8:"n"},balls=[];for(const a of shots){const c=tileAt(a.pos);if(!c||c.type!==4||c.owner!==p||!cannonActive(c)||!near(c.position,true).includes(state.playerPositions[p])){w.push("炮 "+a.pos+" 未激活或不可使用。");continue;}const d=DIRS.find(x=>x[0]===dirs[a.dir]);balls.push({x:a.pos%state.config.cols,y:Math.floor(a.pos/state.config.cols),dx:d[2],dy:d[3]});}for(let tick=0;tick<state.config.cols+state.config.rows+3;tick++){let active=false;for(const b of balls){if(b.done)continue;active=true;b.x+=b.dx;b.y+=b.dy;if(b.x<0||b.x>=state.config.cols||b.y<0||b.y>=state.config.rows){b.done=true;continue;}const i=b.y*state.config.cols+b.x;if(state.playerPositions[p]===i)continue;const t=tileAt(i);if(t&&(!t.owner||t.owner!==p)){t.durability-=100;b.done=true;if(t.durability<0){state.terrainPieces=state.terrainPieces.filter(x=>x.id!==t.id);setCoins(p,coins(p)+Math.floor(COST[t.type]*.6));const v=p==="Y"?"D":"Y";if(state.playerPositions[v]===i){state.replayWinner=p;w.push(v+" 被击败。");}}}}if(!active||balls.every(b=>b.done)||state.replayWinner)break;}}
 function replayScore(p){let v=coins(p)*.006;const weights={1:1,2:2,3:4,4:5,5:3,6:7};for(const t of state.terrainPieces)if(t.owner===p){let n=weights[t.type];if(t.maxDurability)n*=Math.max(0,t.durability/t.maxDurability);if(t.type===4&&cannonActive(t))n+=2;if(t.type===5&&isLampActivated(t))n++;v+=n;}const t=tileAt(state.playerPositions[p]);if(t)v+=(t.type===6?6:2)+(t.maxDurability?Math.max(0,t.durability/t.maxDurability)*3:0);v+=near(state.playerPositions[p],false).filter(walkable).length;if(isDarkDangerTime())v+=isIlluminated(state.playerPositions[p])?5:-9;return Math.max(0,v);}
 function replayAdv(){if(state.replayWinner==="Y")return 100;if(state.replayWinner==="D")return -100;const y=replayScore("Y"),d=replayScore("D");return y+d?Math.round(Math.max(-100,Math.min(100,(y-d)/(y+d+18)*100))):0;}
@@ -1478,7 +1361,7 @@ function startGame(){
 function reset(){state.phase=1;state.selectedPiece=null;state.aimingCannonId=null;state.cannonOrders={};state.projectilePositions=[];state.actionLocked=false;state.computerBusy=false;state.aiPasses=0;state.gameOver=false;state.winner=null;state.endMessage="";state.history=[];state.notation=[];state.copyMessage="";state.playerPositions={Y:null,D:null};state.terrainPieces=[];state.nextTerrainId=1;state.currentTurn="Y";msg("","");render();}
 function renderSteps(){return '<div class="stepper"><div class="step '+(state.phase===1?"active":state.phase>1?"done":"")+'"><span class="step-number">1</span><strong>设置阶段</strong></div><div class="step '+(state.phase===2?"active":state.phase>2?"done":"")+'"><span class="step-number">2</span><strong>摆棋阶段</strong></div><div class="step '+(state.phase===3?"active":"")+'"><span class="step-number">3</span><strong>走棋阶段</strong></div></div>';}
 function renderHeader(){
- let h='<header class="header"><div class="brand"><div class="brand-mark">路</div><div><h1>路墙源大战</h1><p>双人回合制棋盘 · 浏览器版</p></div></div><div class="version">WEB EDITION · V1.0.9</div></header>'+renderSteps();
+ let h='<header class="header"><div class="brand"><div class="brand-mark">路</div><div><h1>路墙源大战</h1><p>双人回合制棋盘 · 浏览器版</p></div></div><div class="version">WEB EDITION · V1.0.8</div></header>'+renderSteps();
  if(state.phase>1){let pct=state.phase===3?state.timeMinutes/1440*100:0;
  h+='<div class="scoreboard"><div class="score-card"><div class="score-side"><div class="player-chip y">Y</div><div><div class="score-label">Y 方金币</div><div class="score-value">'+fmt(state.config.coinsY)+'<span class="score-unit">金币</span></div></div></div><span class="score-unit">左上方</span></div><div class="timer-card"><div class="timer-label">GAME TIME</div><div class="timer-value">'+clock(state.timeMinutes)+'</div><div class="timer-sub">'+(state.phase===2?"初始时间":("第"+(state.timeCycles+1)+"轮 · 每小时40分钟 · 每步+"+state.config.stepHours+"小时"))+'</div><div class="progress-track"><div class="progress-fill" style="width:'+pct+'%"></div></div></div><div class="score-card right"><div class="score-side"><div class="player-chip d">D</div><div><div class="score-label">D 方金币</div><div class="score-value">'+fmt(state.config.coinsD)+'<span class="score-unit">金币</span></div></div></div><span class="score-unit">右上方</span></div></div>';
  }return h;
@@ -1569,7 +1452,7 @@ function renderReplay(){
  '<section class="panel replay-progress"><div class="replay-progress-head"><strong>棋局进度</strong><span id="replay-progress-label">'+(loaded?state.replayStep+" / "+total:"未载入")+'</span></div><input id="replay-progress" class="replay-range" type="range" min="0" max="'+total+'" value="'+(loaded?state.replayStep:0)+'" '+(loaded?"":"disabled")+'><div class="button-row"><button class="button secondary" data-action="replay-first">开局</button><button class="button secondary" data-action="replay-prev">上一步</button><button class="button secondary" data-action="replay-next">下一步</button><button class="button secondary" data-action="replay-last">最后一步</button></div><p>'+(cur?replayEscape(cur.notation):"等待棋谱")+'</p>'+warnings+'</section>'+
  '<section class="panel replay-notation"><div class="replay-progress-head"><strong>棋谱</strong><span>'+total+' 步</span></div><div class="replay-notation-list">'+items+'</div></section></main>';
 }
-function render(){let h='<div class="app-shell">'+renderHeader();if(state.phase===1)h+=renderSetup();if(state.phase===2)h+=renderStage2();if(state.phase===3)h+=renderStage3();if(state.phase===4)h+=renderReplay();h+='<div class="footer-note">路墙源大战 · V1.0.9 · 本地浏览器运行</div></div>'+renderEnd();root.innerHTML=h;}
+function render(){let h='<div class="app-shell">'+renderHeader();if(state.phase===1)h+=renderSetup();if(state.phase===2)h+=renderStage2();if(state.phase===3)h+=renderStage3();if(state.phase===4)h+=renderReplay();h+='<div class="footer-note">路墙源大战 · V1.0.8 · 本地浏览器运行</div></div>'+renderEnd();root.innerHTML=h;}
 function action(a,t){
  if(a==="enter-replay"){enterReplay();return;}if(a==="replay-load"){state.replayInput=document.getElementById("replay-input").value;replayLoad();return;}if(a==="replay-return"){replayReturn();return;}if(a==="replay-first"){replayStepTo(0);return;}if(a==="replay-prev"){replayStepTo(state.replayStep-1);return;}if(a==="replay-next"){replayStepTo(state.replayStep+1);return;}if(a==="replay-last"){replayStepTo(state.replayFrames.length-1);return;}if(a==="start-placement"){startPlacement();return;}
  if(a==="back-setup"||a==="reset-game"){reset();return;}
