@@ -432,7 +432,7 @@ function strategicAssetPriority(tile,player){
  if(tile.type===1)return 35;
  return 70;
 }
-function cannonFireThreshold(level){return level===1?1800:level===2?900:level===3?600:level===4?500:450;}
+function cannonFireThreshold(legacyLevel){return level===1?1800:level===2?900:level===3?600:level===4?500:450;}
 function enemyCannonLaneRiskAt(index,player,assumedType){
  if(index===null||index===undefined)return 0;
  const enemy=player==="Y"?"D":"Y",threats=enemyCannonThreats(player);
@@ -785,7 +785,7 @@ function findStrategicPath(start,target,player){
  }
  return loopCells.size?(search(true)||search(false)):search(false);
 }
-function chooseComputerMove(player,level,moves,target){
+function chooseComputerMove(player,legacyLevel,moves,target){
  if(!moves.length)return null;
  const damageMap=enemyCannonDamageMap(player,12);
  const safe=moves.filter(i=>computerSafeAt(i,player,damageMap));
@@ -957,9 +957,150 @@ function chooseProtectedAdvancePlan(player){
  plans.sort((a,b)=>b.score-a.score||a.index-b.index);
  return plans[0]||null;
 }
+
+function captureAISimState(){
+ return {terrainPieces:state.terrainPieces.map(t=>({...t})),playerPositions:{...state.playerPositions},
+ coinsY:state.config.coinsY,coinsD:state.config.coinsD,nextTerrainId:state.nextTerrainId,
+ currentTurn:state.currentTurn,timeMinutes:state.timeMinutes,timeCycles:state.timeCycles,
+ gameOver:state.gameOver,winner:state.winner,endMessage:state.endMessage};
+}
+function restoreAISimState(s){
+ state.terrainPieces=s.terrainPieces.map(t=>({...t}));state.playerPositions={...s.playerPositions};
+ state.config.coinsY=s.coinsY;state.config.coinsD=s.coinsD;state.nextTerrainId=s.nextTerrainId;
+ state.currentTurn=s.currentTurn;state.timeMinutes=s.timeMinutes;state.timeCycles=s.timeCycles;
+ state.gameOver=s.gameOver;state.winner=s.winner;state.endMessage=s.endMessage;
+}
+function aiSearchActions(player){
+ const from=state.playerPositions[player],enemy=player==="Y"?"D":"Y",actions=[];
+ if(from===null)return [{kind:"pass"}];
+ for(const i of near(from,false))if(walkable(i)&&state.playerPositions[enemy]!==i)actions.push({kind:"move",index:i});
+ const empty=near(from,true).filter(i=>!tileAt(i)&&state.playerPositions.Y!==i&&state.playerPositions.D!==i);
+ for(const index of empty)for(const type of [1,2,3,4,5])
+  if(state.config.tiles.includes(type)&&coins(player)>=COST[type])actions.push({kind:"buy",type,index});
+ for(const index of near(from,true)){const t=tileAt(index);if(t&&state.playerPositions.Y!==index&&state.playerPositions.D!==index)actions.push({kind:"demolish",index});}
+ const shots=[];
+ for(const cannon of usableCannons(player)){const choice=cannonDirectionForAI(cannon,player);if(choice.score>=450)shots.push({id:cannon.id,position:cannon.position,direction:choice.direction});}
+ if(shots.length)actions.push({kind:"fire",shots});
+ if(!actions.length)actions.push({kind:"pass"});
+ return actions;
+}
+function aiSimFinishTurn(player){
+ const total=state.timeMinutes+Math.round(state.config.stepHours*40);
+ state.timeMinutes=total%1440;state.timeCycles+=Math.floor(total/1440);
+ if(isDarkDangerTime()&&!isIlluminated(state.playerPositions[player])){
+  state.gameOver=true;state.winner=player==="Y"?"D":"Y";state.endMessage=player+" 方在夜间离开灯光照明范围。";return;
+ }
+ state.currentTurn=player==="Y"?"D":"Y";
+}
+function aiSimApply(player,a){
+ if(state.gameOver)return false;
+ if(a.kind==="pass"){aiSimFinishTurn(player);return true;}
+ if(a.kind==="move"){
+  const from=state.playerPositions[player],enemy=player==="Y"?"D":"Y";
+  if(!near(from,false).includes(a.index)||!walkable(a.index)||state.playerPositions[enemy]===a.index)return false;
+  state.playerPositions[player]=a.index;
+ }else if(a.kind==="buy"){
+  if(!near(state.playerPositions[player],true).includes(a.index)||tileAt(a.index)||coins(player)<COST[a.type]||!state.config.tiles.includes(a.type))return false;
+  setCoins(player,coins(player)-COST[a.type]);terrain(a.type,a.index,player);
+ }else if(a.kind==="demolish"){
+  if(!near(state.playerPositions[player],true).includes(a.index))return false;
+  const tile=tileAt(a.index);if(!tile||state.playerPositions.Y===a.index||state.playerPositions.D===a.index)return false;
+  state.terrainPieces=state.terrainPieces.filter(t=>t.id!==tile.id);setCoins(player,coins(player)+Math.floor(COST[tile.type]*.6));
+ }else if(a.kind==="fire"){
+  let fired=false;
+  for(const shot of a.shots){
+   const c=state.terrainPieces.find(t=>t.id===shot.id);
+   if(!c||c.type!==4||c.owner!==player||!cannonActive(c)||!near(c.position,true).includes(state.playerPositions[player]))continue;
+   const d=DIRS.find(x=>x[0]===shot.direction);if(!d)continue;
+   fired=true;let x=c.position%state.config.cols,y=Math.floor(c.position/state.config.cols);
+   while(true){
+    x+=d[2];y+=d[3];if(x<0||x>=state.config.cols||y<0||y>=state.config.rows)break;
+    const i=y*state.config.cols+x;if(state.playerPositions[player]===i)continue;
+    const t=tileAt(i);
+    if(t&&(!t.owner||t.owner!==player)){
+     t.durability-=100;
+     if(t.durability<0){
+      state.terrainPieces=state.terrainPieces.filter(z=>z.id!==t.id);setCoins(player,coins(player)+Math.floor(COST[t.type]*.6));
+      const victim=player==="Y"?"D":"Y";if(state.playerPositions[victim]===i){state.gameOver=true;state.winner=player;state.endMessage=victim+" 方被炮弹击败。";}
+     }
+     break;
+    }
+   }
+   if(state.gameOver)break;
+  }
+  if(!fired)return false;
+ }else return false;
+ if(!state.gameOver)aiSimFinishTurn(player);
+ return true;
+}
+function aiSideEvaluation(player){
+ const enemy=player==="Y"?"D":"Y",pos=state.playerPositions[player],pieces=state.terrainPieces;
+ let score=coins(player)*.018;
+ const enemyThreats=enemyCannonThreats(player),attackThreats=enemyCannonThreats(enemy);
+ for(const tile of pieces){
+  if(tile.owner!==player)continue;
+  let value=tile.type===1?1:tile.type===2?.8+Math.max(0,tile.durability||0)/100*.75:tile.type===3?4.5:tile.type===4?(cannonActive(tile)?7.5:1.8):tile.type===5?(isLampActivated(tile)?5.5:1.5):tile.type===6?7+Math.max(0,tile.durability||0)/500*2:0;
+  if(enemyThreats.has(tile.position))value*=.55;
+  score+=value;
+  if(tile.type===3){const deps=sourceDependencies(tile,player);score+=deps.cannons.length*2.5+deps.lamps.length*2;}
+ }
+ if(pos!==null){
+  if(enemyThreats.has(pos))score-=18;
+  if(isDarkDangerTime()&&!isIlluminated(pos))score-=500;
+  score+=near(pos,false).filter(i=>walkable(i)&&state.playerPositions[enemy]!==i).length*1.1;
+  if(attackThreats.has(state.playerPositions[enemy]))score+=9;
+ }
+ for(const tile of pieces)if(tile.owner===enemy&&attackThreats.has(tile.position))score+=tile.type===3?2.5:tile.type===4?3:tile.type===5?2:tile.type===6?2:1;
+ return score;
+}
+function aiEvaluate(root){
+ if(state.gameOver)return state.winner===root?100000:-100000;
+ return aiSideEvaluation(root)-aiSideEvaluation(root==="Y"?"D":"Y");
+}
+function aiSearchValue(root,depth,alpha,beta,ply){
+ if(depth<=0||state.gameOver)return aiEvaluate(root);
+ const player=state.currentTurn,node=captureAISimState(),actions=aiSearchActions(player),ranked=[];
+ try{
+  for(const a of actions){restoreAISimState(node);if(aiSimApply(player,a))ranked.push({action:a,order:aiEvaluate(root)});}
+  if(!ranked.length)return aiEvaluate(root);
+  const max=player===root;ranked.sort((a,b)=>max?b.order-a.order:a.order-b.order);
+  const width=ply===1?5:4;let best=max?-Infinity:Infinity,visited=0;
+  for(const item of ranked.slice(0,width)){
+   restoreAISimState(node);if(!aiSimApply(player,item.action))continue;
+   const value=aiSearchValue(root,depth-1,alpha,beta,ply+1);visited++;
+   if(max){best=Math.max(best,value);alpha=Math.max(alpha,best);}else{best=Math.min(best,value);beta=Math.min(beta,best);}
+   if(beta<=alpha)break;
+  }
+  return visited?best:aiEvaluate(root);
+ }finally{restoreAISimState(node);}
+}
+function chooseLookaheadAction(player,depth){
+ const node=captureAISimState(),actions=aiSearchActions(player),ranked=[];
+ try{
+  for(const a of actions){restoreAISimState(node);if(aiSimApply(player,a))ranked.push({action:a,order:aiEvaluate(player)});}
+  if(!ranked.length)return null;
+  ranked.sort((a,b)=>b.order-a.order);
+  const width=depth>=5?8:depth>=3?7:10;let best=null,bestValue=-Infinity,alpha=-Infinity,beta=Infinity;
+  for(const item of ranked.slice(0,width)){
+   restoreAISimState(node);if(!aiSimApply(player,item.action))continue;
+   const value=aiSearchValue(player,depth-1,alpha,beta,1);
+   if(value>bestValue){bestValue=value;best=item.action;}alpha=Math.max(alpha,bestValue);
+  }
+  return best;
+ }finally{restoreAISimState(node);}
+}
+async function executeLookaheadAction(player,a){
+ if(!a)return false;const before=state.history.length;
+ if(a.kind==="move")movePlayer(player,a.index);
+ else if(a.kind==="buy")buyPiece(player,a.type,a.index);
+ else if(a.kind==="demolish")demolish(player,a.index);
+ else if(a.kind==="fire"){state.cannonOrders={};for(const shot of a.shots)state.cannonOrders[shot.id]=shot.direction;await fireSalvo();}
+ else if(a.kind==="pass")finishTurn(player,"跳过回合（无合法行动）");
+ return state.history.length>before||state.gameOver;
+}
 async function runComputerTurn(){
  if(state.phase!==3||state.gameOver||state.actionLocked||state.computerBusy||!isComputer(state.currentTurn))return;
- const player=state.currentTurn,level=difficulty(player),enemy=player==="Y"?"D":"Y";
+ const player=state.currentTurn,level=difficulty(player),legacyLevel=level===2?5:level,enemy=player==="Y"?"D":"Y";
  state.computerBusy=true;msg(player+" 电脑（"+level+" · "+["菜鸟","简单","普通","困难","极难"][level-1]+"）分析战场…","");render();await wait(350);
  if(state.gameOver||state.phase!==3){state.computerBusy=false;return;}
  try{
@@ -970,6 +1111,16 @@ async function runComputerTurn(){
   const clearMoves=survivableMoves.filter(i=>(damageMap.get(i)||0)===0);
   const safeMoves=clearMoves.length?clearMoves:survivableMoves;
   const currentIncoming=damageMap.get(from)||0,threatened=currentIncoming>0;
+  // Beginner: half random, half shallow. Normal 1-ply, Hard 3-ply, Extreme 5-ply.
+  // Simple retains the previous strongest heuristic.
+  if(level===1||level>=3){
+   let plan=null;
+   if(level===1&&Math.random()<.5){
+    const randomActions=aiSearchActions(player).filter(a=>a.kind!=="pass");
+    if(randomActions.length)plan=randomActions[Math.floor(Math.random()*randomActions.length)];
+   }else plan=chooseLookaheadAction(player,level===1||level===3?1:level===4?3:5);
+   if(plan&&await executeLookaheadAction(player,plan))return;
+  }
 
   // Leave an actual enemy firing lane before spending the turn on setup or attacks.
   if(threatened&&safeMoves.length){
